@@ -429,6 +429,16 @@ dry-run → `--apply` → включение API.
 Откат: колонку можно оставить (код без неё её не читает) или
 `alembic downgrade a83d51c07e94`.
 
+### PDF «Работа замерщиков» (ADR-0064)
+
+Только код `backend`, сверх ADR-0063 ничего:
+```
+docker compose build backend
+docker compose up -d --force-recreate backend
+```
+Новый замерщик в `measurer_map` — добавить его русское имя в
+`report_pdf.MEASURER_TITLES`, иначе в PDF будет ключ.
+
 ### PDF по замерам (ADR-0063)
 
 Новая зависимость `reportlab` и пакет `fonts-dejavu-core` в runtime-стадии

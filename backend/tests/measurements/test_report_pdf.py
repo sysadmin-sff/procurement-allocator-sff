@@ -1,5 +1,6 @@
 """GET /measurements/metrics/pdf and the PDF builder (ADR-0063)."""
 
+from decimal import Decimal
 from io import BytesIO
 from urllib.parse import unquote
 
@@ -45,19 +46,20 @@ def test_pdf_carries_the_numbers_of_the_metrics_response(seeded):
     body = seeded.get("/measurements/metrics", params=params).json()
     text = pdf_text(seeded.get(PATH, params=params).content)
 
-    assert "Замеры за 01.10–31.10.2026" in text
-    assert "Сводка" in text and "По периодам (по месяцам)" in text
+    assert "Работа замерщиков" in text and "Октябрь 2026 | 1–31 октября" in text
+    assert "01 / Сравнение показателей" in text and "03 / Проданные сделки" in text
     company = body["total"]["company"]
-    # Company row of the summary: label, M1 and its breakdown, as in the API.
-    conducted = company["conducted"]
-    assert (
-        f"Компания {conducted['total']} {conducted['primary']} {conducted['additional']} "
-        f"{conducted['legacy']} {company['sales']}"
-    ) in text
-    assert company["per_visit_day"] in text and company["per_week_avg"] in text
+    assert f"Выезды {company['conducted']['total']}" in text
+    # «Замеры и встречи»: the measurers' columns, then «Всего».
+    columns = [m["conducted"]["total"] for m in body["total"]["measurers"]]
+    columns.append(company["conducted"]["total"])
+    assert "Замеры и встречи " + " ".join(map(str, columns)) in text
+    days = [m["visit_days"] for m in body["total"]["measurers"]] + [company["visit_days"]]
+    assert "Замерных дней " + " ".join(map(str, days)) in text
+    assert "Продано сделок" in text and "Конверсия по количеству" in text
     for key in (NAZAR, MATT_KEY):
-        assert key in text
-    assert "Октябрь 2026" in text and "Итого" in text
+        assert report_pdf.measurer_title(key) in text
+    assert "Structure Cost" in text
 
 
 def test_pdf_follows_the_filter_and_says_how_the_range_was_aligned(seeded):
@@ -72,21 +74,44 @@ def test_pdf_follows_the_filter_and_says_how_the_range_was_aligned(seeded):
             },
         ).content
     )
-    assert "Замеры за 05.10–20.10.2026" in text
-    assert "Группировка по неделям" in text
-    assert "показано 05.10–25.10.2026 (выровнено по неделям)" in text
-    assert f"замерщик: {NAZAR}" in text
-    assert f"Компания (фильтр: {NAZAR})" in text
-    assert MATT_KEY not in text
-    assert "05.10–11.10.2026" in text
+    assert f"5–20 октября 2026 | {report_pdf.measurer_title(NAZAR)}" in text
+    assert "Цифры за 05.10–25.10.2026 (выровнено по неделям)" in text
+    assert report_pdf.measurer_title(MATT_KEY) not in text
+    assert "Всего" not in text
 
 
 def test_pdf_of_an_empty_range_still_builds(api):  # noqa: F811
     response = api.get(PATH, params={"from": "2026-12-01", "to": "2026-12-31"})
     assert response.status_code == 200
     text = pdf_text(response.content)
-    assert "Компания 0 0 0 0 0" in text
+    assert "Выезды 0 выездов нет" in text
+    assert "Продаж по выездам периода нет." in text
     assert "синхронизации ещё не было" in text
+
+
+@pytest.mark.parametrize(
+    "date_from, date_to, expected",
+    [
+        ("2026-11-01", "2026-11-30", "Ноябрь 2026  |  1–30 ноября"),
+        ("2026-11-03", "2026-11-16", "3–16 ноября 2026"),
+        ("2026-10-27", "2026-11-02", "27 октября – 2 ноября 2026"),
+        ("2025-12-29", "2026-01-04", "29 декабря 2025 – 4 января 2026"),
+    ],
+)
+def test_range_title(date_from, date_to, expected):
+    assert report_pdf.range_title(date_from, date_to) == expected
+
+
+def test_formatting():
+    assert report_pdf.money(Decimal("752121.5")) == "$752,122"
+    assert report_pdf.money(Decimal(0)) == "$0"
+    assert report_pdf.percent(Decimal("30.8")) == "30.8%"
+    assert report_pdf.percent(None) == "—"
+    assert report_pdf.deal_label("5172", 1) == "#5172"
+    assert report_pdf.deal_label("#5172", 1) == "#5172"
+    assert report_pdf.deal_label(None, 31) == "сделка amo 31"
+    assert report_pdf.measurer_title("Matt Measurement") == "Мэтт"
+    assert report_pdf.measurer_title("Newcomer") == "Newcomer"
 
 
 def test_invalid_range_is_422(api):  # noqa: F811

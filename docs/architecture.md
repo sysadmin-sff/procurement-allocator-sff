@@ -117,6 +117,10 @@ flowchart LR
   пиксельной высоты столбиков графика. Пункт меню показывается по
   `GET /measurements/access` (`useMeasurementsAccess`), а не по роли
   (`docs/ui-reference.md` §9).
+  PDF страницы (ADR-0063) — `report_pdf.py` (`reportlab`, шрифт DejaVu из
+  пакета `fonts-dejavu-core` образа backend) собирает файл из ответа
+  `compute_metrics` как есть, маршрут `GET /measurements/metrics/pdf` в том же
+  роутере и под тем же доступом.
   Отчёт для отчётного Telegram-бота (ADR-0058) — `daily_report.py` на тех же
   выборке и правилах, что `metrics.py`, маршрут
   `GET /integrations/measurements/daily-report` (`report_router.py`) вне

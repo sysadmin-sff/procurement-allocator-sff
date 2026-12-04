@@ -56,6 +56,16 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   return response.json() as Promise<T>;
 }
 
+/** A binary download (e.g. a PDF); errors are JSON like any other request. */
+async function requestBlob(path: string): Promise<Blob> {
+  const response = await fetch(`${BASE_URL}${path}`, { credentials: 'include' });
+  if (!response.ok) {
+    const body = await response.json().catch(() => undefined);
+    throw new ApiError(response.status, body);
+  }
+  return response.blob();
+}
+
 async function requestMultipart<T>(path: string, formData: FormData): Promise<T> {
   const response = await fetch(`${BASE_URL}${path}`, {
     method: 'POST',
@@ -74,6 +84,7 @@ async function requestMultipart<T>(path: string, formData: FormData): Promise<T>
 
 export const http = {
   get: <T>(path: string) => request<T>(path),
+  getBlob: (path: string) => requestBlob(path),
   post: <T>(path: string, body: unknown) =>
     request<T>(path, { method: 'POST', body: JSON.stringify(body), headers: csrfHeaders() }),
   put: <T>(path: string, body: unknown) =>

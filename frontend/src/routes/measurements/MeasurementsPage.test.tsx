@@ -8,7 +8,13 @@ import { MATT, NAZAR, block, emptyMetrics, measurer, monthMetrics, weekMetrics }
 
 vi.mock('../../api/measurements', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../api/measurements')>()),
-  measurementsApi: { access: vi.fn(), metrics: vi.fn(), visits: vi.fn(), status: vi.fn() },
+  measurementsApi: {
+    access: vi.fn(),
+    metrics: vi.fn(),
+    metricsPdf: vi.fn(),
+    visits: vi.fn(),
+    status: vi.fn(),
+  },
 }));
 
 const metricsMock = vi.mocked(measurementsApi.metrics);

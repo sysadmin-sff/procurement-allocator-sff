@@ -429,6 +429,20 @@ dry-run → `--apply` → включение API.
 Откат: колонку можно оставить (код без неё её не читает) или
 `alembic downgrade a83d51c07e94`.
 
+### PDF по замерам (ADR-0063)
+
+Новая зависимость `reportlab` и пакет `fonts-dejavu-core` в runtime-стадии
+`backend/Dockerfile` — нужна **пересборка** образа `backend` (не только
+пересоздание контейнера) и фронтенда; миграций и действий с воркером нет:
+```
+docker compose build backend frontend
+docker compose up -d --force-recreate backend
+docker compose run --rm frontend
+```
+Проверка шрифта в образе:
+`docker compose exec backend python -c "from app.measurements import report_pdf as r; r._register_fonts(); print('ok')"`.
+Без шрифта кнопка покажет «PDF недоступен: на сервере нет шрифта с кириллицей» (503).
+
 ### Продажа в зачёт замерщику (ADR-0062)
 
 Только код `backend` и `frontend`: продажа считается запросом из уже

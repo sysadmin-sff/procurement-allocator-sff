@@ -138,6 +138,9 @@ export const measurementsApi = {
   status: () => http.get<MeasurementsStatus>('/measurements/status'),
   metrics: (query: MeasurementsMetricsQuery) =>
     http.get<MeasurementsMetrics>(`/measurements/metrics${measurementsQueryString(query)}`),
+  /** The page's numbers for the same filter as a PDF file (ADR-0063). */
+  metricsPdf: (query: MeasurementsMetricsQuery) =>
+    http.getBlob(`/measurements/metrics/pdf${measurementsQueryString(query)}`),
   visits: (query: MeasurementsVisitsQuery) =>
     http.get<MeasurementsVisitRow[]>(
       `/measurements/metrics/visits${measurementsQueryString(query)}`,

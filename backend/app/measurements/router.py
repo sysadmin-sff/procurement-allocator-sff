@@ -1,13 +1,14 @@
 from datetime import date, datetime, timezone
 from typing import Literal
+from urllib.parse import quote
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
-from app.measurements import metrics
+from app.measurements import metrics, report_pdf
 from app.measurements.access import require_measurements_access
 from app.measurements.models import (
     MeasurementsAmoEvent,
@@ -270,3 +271,46 @@ def get_metric_visits(
         )
     except metrics.InvalidRange as exc:
         raise _unprocessable(exc) from exc
+
+
+@router.get(
+    "/metrics/pdf",
+    response_class=Response,
+    responses={200: {"content": {"application/pdf": {}}, "description": "PDF file"}},
+)
+def get_metrics_pdf(
+    date_from: date | None = Query(None, alias="from"),
+    date_to: date | None = Query(None, alias="to"),
+    group_by: Literal["week", "month"] = "month",
+    measurer: str | None = None,
+    db: Session = Depends(get_db),
+    now: datetime = Depends(get_now),
+) -> Response:
+    """The page's numbers for the same filter as a PDF download (ADR-0063)."""
+    date_from, date_to = _default_range(date_from, date_to, now)
+    try:
+        body = metrics.compute_metrics(
+            db,
+            date_from=date_from,
+            date_to=date_to,
+            group_by=group_by,
+            measurer=measurer,
+            now=now,
+        )
+    except metrics.InvalidRange as exc:
+        raise _unprocessable(exc) from exc
+    try:
+        content = report_pdf.build_metrics_pdf(body, measurer=measurer, generated_at=now)
+    except report_pdf.PdfFontMissing as exc:
+        raise HTTPException(
+            status_code=503, detail="PDF недоступен: на сервере нет шрифта с кириллицей"
+        ) from exc
+    disposition = (
+        f'attachment; filename="{report_pdf.ascii_filename(date_from, date_to)}"; '
+        f"filename*=UTF-8''{quote(report_pdf.filename(date_from, date_to))}"
+    )
+    return Response(
+        content=content,
+        media_type="application/pdf",
+        headers={"Content-Disposition": disposition, "Cache-Control": "no-store"},
+    )

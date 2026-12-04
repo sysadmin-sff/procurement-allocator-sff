@@ -14,6 +14,7 @@ import { companyEntity, measurerEntities } from './entities';
 import { ALIGNMENT_LABEL, formatRange } from './format';
 import { MeasurementsLoadError } from './MeasurementsLoadError';
 import { MetricsFilters } from './MetricsFilters';
+import { MetricsPdfButton } from './MetricsPdfButton';
 import { PeriodsTable } from './PeriodsTable';
 import { PlannedSection } from './PlannedSection';
 import { SummarySection } from './SummarySection';
@@ -68,6 +69,12 @@ export function MeasurementsPage() {
       <div className={`${crud.inner} ${styles.wide}`}>
         <div className={crud.header}>
           <h1 className={crud.title}>Замеры</h1>
+          {showFilters && (
+            <MetricsPdfButton
+              query={query}
+              requested={request.status === 'ready' && request.dataKey === key ? data?.requested : undefined}
+            />
+          )}
         </div>
 
         <div className={crud.stack}>

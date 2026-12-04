@@ -509,3 +509,18 @@
   font-weight: 600;
   white-space: nowrap;
 }
+
+/* «Сформировать PDF» в шапке страницы (ADR-0063). */
+.pdfAction {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: var(--space-2);
+}
+
+.pdfError {
+  max-width: 320px;
+  font-size: var(--text-sm-alt2);
+  color: var(--color-danger-text);
+  text-align: right;
+}

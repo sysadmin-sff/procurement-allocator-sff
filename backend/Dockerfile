@@ -25,6 +25,11 @@ WORKDIR /app
 
 RUN groupadd --system app && useradd --system --gid app --no-create-home app
 
+# DejaVu Sans: a TTF with Cyrillic for the measurements PDF (ADR-0063).
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends fonts-dejavu-core \
+    && rm -rf /var/lib/apt/lists/*
+
 COPY --from=build /install /usr/local
 COPY app ./app
 COPY alembic ./alembic

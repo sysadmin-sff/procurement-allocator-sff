@@ -18,6 +18,8 @@ from app.measurements.metrics import (
     InvalidRange,
     align,
     compute_metrics,
+    compute_sales_report,
+    conversion_gap,
     elapsed_days,
     list_visits,
     ratio,
@@ -645,6 +647,98 @@ def test_sales_are_credited_to_the_last_conducted_visit_before_the_sale(sales):
     # The sale of 10.11 belongs to the October visit's period.
     assert sales_and_share(by_key(october)[MATT_KEY]) == (1, 100, 1)
     assert by_key(body["total"])["company"]["sales"] == 4
+
+
+def set_costs(db, costs: dict[int, tuple[str | None, Decimal | None]]) -> None:
+    for lead_id, (deal_number, cost) in costs.items():
+        db.execute(
+            update(MeasurementsLead)
+            .where(MeasurementsLead.lead_id == lead_id)
+            .values(deal_number=deal_number, structure_cost=cost)
+        )
+    db.flush()
+
+
+COSTS = {
+    3001: ("5172", Decimal("1000")),
+    3002: ("5200", Decimal("9999")),  # its only visit was not held: not evaluated
+    3003: (None, None),
+    3004: ("#5186", Decimal("2500.50")),
+    3005: ("5151", Decimal("4000")),
+    3006: ("5100", Decimal("700")),
+}
+
+
+def money_of(block) -> tuple:
+    return (
+        block["evaluated_cost"],
+        block["evaluated_without_cost"],
+        block["sold"],
+        block["sold_cost"],
+        block["conversion_count"],
+        block["conversion_cost"],
+    )
+
+
+def test_sales_report_sums_structure_cost_of_evaluated_and_sold_leads(sales):
+    """ADR-0064: a lead is evaluated once per measurer and once for the
+    company (3001 was visited by both); sold = the credited leads."""
+    set_costs(sales, COSTS)
+    body = metrics(sales, date(2026, 10, 1), date(2026, 11, 14))
+    report = compute_sales_report(sales, body=body, measurer=None)
+
+    assert money_of(report["measurers"][NAZAR]) == (
+        Decimal("7500.50"),
+        0,
+        2,
+        Decimal("6500.50"),
+        Decimal("50.0"),
+        Decimal("86.7"),
+    )
+    assert money_of(report["measurers"][MATT_KEY]) == (
+        Decimal("1700"),
+        1,
+        2,
+        Decimal("1700"),
+        Decimal("66.7"),
+        Decimal("100.0"),
+    )
+    assert money_of(report["company"]) == (
+        Decimal("8200.50"),
+        1,
+        4,
+        Decimal("8200.50"),
+        Decimal("57.1"),
+        Decimal("100.0"),
+    )
+    # Sold counts agree with the page's «Продажи».
+    assert report["company"]["sold"] == by_key(body["total"])["company"]["sales"]
+    assert [
+        (deal["lead_id"], deal["measurer_key"], deal["deal_number"]) for deal in report["sold"]
+    ] == [
+        (3006, MATT_KEY, "5100"),
+        (3004, NAZAR, "#5186"),
+        (3001, MATT_KEY, "5172"),
+        (3005, NAZAR, "5151"),
+    ]
+    assert conversion_gap(report) == (MATT_KEY, NAZAR, Decimal("1.3"))
+
+
+def test_sales_report_follows_the_measurer_filter(sales):
+    set_costs(sales, COSTS)
+    body = metrics(sales, date(2026, 11, 1), date(2026, 11, 14), measurer=NAZAR)
+    report = compute_sales_report(sales, body=body, measurer=NAZAR)
+    assert list(report["measurers"]) == [NAZAR]
+    assert money_of(report["company"]) == money_of(report["measurers"][NAZAR])
+    assert {deal["measurer_key"] for deal in report["sold"]} == {NAZAR}
+    assert conversion_gap(report) is None
+
+
+def test_sales_report_of_an_empty_range(db):
+    body = metrics(db, date(2026, 12, 1), date(2026, 12, 31))
+    report = compute_sales_report(db, body=body, measurer=None)
+    assert money_of(report["company"]) == (Decimal(0), 0, 0, Decimal(0), None, None)
+    assert report["measurers"] == {} and report["sold"] == []
 
 
 def test_visits_list_marks_the_credited_visit_with_the_sale_day(sales):

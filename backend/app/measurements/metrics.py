@@ -412,6 +412,115 @@ def compute_metrics(
     }
 
 
+_TENTH = Decimal("0.1")
+
+
+def share(numerator: Decimal | int, denominator: Decimal | int) -> Decimal | None:
+    """Percent with one decimal, ROUND_HALF_UP; None for a zero denominator."""
+    if not denominator:
+        return None
+    value = Decimal(numerator) * 100 / Decimal(denominator)
+    return value.quantize(_TENTH, rounding=ROUND_HALF_UP)
+
+
+def _money_block(
+    evaluated: list[Decimal | None], sold: list[Decimal | None], conducted: int
+) -> dict:
+    evaluated_cost = sum((cost for cost in evaluated if cost is not None), Decimal(0))
+    sold_cost = sum((cost for cost in sold if cost is not None), Decimal(0))
+    return {
+        "evaluated_leads": len(evaluated),
+        "evaluated_cost": evaluated_cost,
+        "evaluated_without_cost": sum(1 for cost in evaluated if cost is None),
+        "sold": len(sold),
+        "sold_cost": sold_cost,
+        "sold_without_cost": sum(1 for cost in sold if cost is None),
+        "conversion_count": share(len(sold), conducted),
+        "conversion_cost": share(sold_cost, evaluated_cost),
+    }
+
+
+def compute_sales_report(db: Session, *, body: dict, measurer: str | None) -> dict:
+    """Structure Cost figures for the PDF (ADR-0064) over the rows of `body`,
+    the `compute_metrics` response of the same filter (its aligned range).
+
+    «Оценено» — the leads of conducted visits, each lead once per measurer
+    and once for the company; «Продано» — the leads whose sale is credited to
+    a conducted visit of the range (ADR-0062). A lead without Structure Cost
+    adds nothing to a sum and is counted in `*_without_cost`."""
+    rows = _rows_cte(date.fromisoformat(body["from"]), date.fromisoformat(body["to"]), measurer)
+    statement = (
+        select(
+            rows.c.measurer_key,
+            rows.c.lead_id,
+            rows.c.day,
+            rows.c.scheduled_at,
+            rows.c.task_id,
+            rows.c.sold_at,
+            _LEADS.c.deal_number,
+            _LEADS.c.structure_cost,
+        )
+        .select_from(rows.outerjoin(_LEADS, _LEADS.c.lead_id == rows.c.lead_id))
+        .where(_conducted(rows))
+        .order_by(rows.c.day, rows.c.scheduled_at, rows.c.task_id)
+    )
+    found = list(db.execute(statement))
+
+    def evaluated(selected) -> list[Decimal | None]:
+        costs = {}
+        for row in selected:
+            costs.setdefault(row.lead_id, row.structure_cost)
+        return list(costs.values())
+
+    sold_rows = [row for row in found if row.sold_at is not None]
+    conducted = {
+        item["measurer_key"]: item["conducted"]["total"] for item in body["total"]["measurers"]
+    }
+    return {
+        "company": _money_block(
+            evaluated(found),
+            [row.structure_cost for row in sold_rows],
+            body["total"]["company"]["conducted"]["total"],
+        ),
+        "measurers": {
+            key: _money_block(
+                evaluated(row for row in found if row.measurer_key == key),
+                [row.structure_cost for row in sold_rows if row.measurer_key == key],
+                total,
+            )
+            for key, total in conducted.items()
+        },
+        "sold": [
+            {
+                "measurer_key": row.measurer_key,
+                "lead_id": row.lead_id,
+                "deal_number": row.deal_number,
+                "structure_cost": row.structure_cost,
+                "visit_day": row.day,
+            }
+            for row in sold_rows
+        ],
+    }
+
+
+def conversion_gap(report: dict) -> tuple[str, str, Decimal] | None:
+    """(best, worst measurer key, how many times higher) by conversion by
+    count, for the PDF's sentence; None with fewer than two measurers having
+    one or a zero lowest conversion."""
+    rated = [
+        (block["conversion_count"], key)
+        for key, block in report["measurers"].items()
+        if block["conversion_count"] is not None
+    ]
+    if len(rated) < 2:
+        return None
+    rated.sort(key=lambda item: item[0], reverse=True)
+    (best, best_key), (worst, worst_key) = rated[0], rated[-1]
+    if not worst or best == worst:
+        return None
+    return best_key, worst_key, (best / worst).quantize(_TENTH, rounding=ROUND_HALF_UP)
+
+
 def list_visits(
     db: Session,
     *,

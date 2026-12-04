@@ -286,7 +286,7 @@ def get_metrics_pdf(
     db: Session = Depends(get_db),
     now: datetime = Depends(get_now),
 ) -> Response:
-    """The page's numbers for the same filter as a PDF download (ADR-0063)."""
+    """The page's numbers for the same filter as a PDF download (ADR-0063, ADR-0064)."""
     date_from, date_to = _default_range(date_from, date_to, now)
     try:
         body = metrics.compute_metrics(
@@ -300,7 +300,8 @@ def get_metrics_pdf(
     except metrics.InvalidRange as exc:
         raise _unprocessable(exc) from exc
     try:
-        content = report_pdf.build_metrics_pdf(body, measurer=measurer, generated_at=now)
+        report = metrics.compute_sales_report(db, body=body, measurer=measurer)
+        content = report_pdf.build_metrics_pdf(body, report, measurer=measurer, generated_at=now)
     except report_pdf.PdfFontMissing as exc:
         raise HTTPException(
             status_code=503, detail="PDF недоступен: на сервере нет шрифта с кириллицей"

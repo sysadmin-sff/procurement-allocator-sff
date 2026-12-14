@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { describe, expect, it, vi } from 'vitest';
@@ -13,14 +13,20 @@ vi.mock('../api/auth', () => ({
 
 const logoutMock = vi.mocked(authApi.logout);
 
-function renderLayout(user: CurrentUser) {
+const employee: CurrentUser = { id: 'u1', email: 'jane@screen-factory-florida.com', name: 'Jane Doe', role: 'employee' };
+const admin: CurrentUser = { id: 'u2', email: 'admin@screen-factory-florida.com', name: 'Admin', role: 'admin' };
+
+function renderLayout(user: CurrentUser, path = '/projects') {
   return render(
-    <MemoryRouter initialEntries={['/projects']}>
+    <MemoryRouter initialEntries={[path]}>
       <AuthContext.Provider value={user}>
         <Routes>
           <Route path="/login" element={<div>Страница входа</div>} />
-          <Route path="/projects" element={<AppLayout />}>
-            <Route index element={<div>Список проектов</div>} />
+          <Route element={<AppLayout />}>
+            <Route path="/projects" element={<div>Список проектов</div>} />
+            <Route path="/suppliers" element={<div>Поставщики-страница</div>} />
+            <Route path="/users" element={<div>Страница пользователей</div>} />
+            <Route path="/measurements" element={<div>Страница замеров</div>} />
           </Route>
         </Routes>
       </AuthContext.Provider>
@@ -61,11 +67,60 @@ describe('AppLayout', () => {
     expect(screen.queryByRole('link', { name: /пользователи/i })).not.toBeInTheDocument();
   });
 
-  it('shows every nav link for admin role', () => {
-    renderLayout({ id: 'u1', email: 'admin@screen-factory-florida.com', name: 'Admin', role: 'admin' });
+  it('shows every procurement link for admin role, users only in the user menu', async () => {
+    const user = userEvent.setup();
+    renderLayout(admin);
 
-    for (const name of [/проекты/i, /поставщики/i, /материалы/i, /^цены$/i, /категории/i, /шаблоны/i, /пользователи/i]) {
+    for (const name of [/проекты/i, /поставщики/i, /материалы/i, /^цены$/i, /категории/i, /шаблоны/i]) {
       expect(screen.getByRole('link', { name })).toBeInTheDocument();
     }
+    expect(screen.queryByRole('menuitem', { name: /пользователи/i })).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: /admin/i }));
+    await user.click(screen.getByRole('menuitem', { name: /пользователи/i }));
+
+    expect(await screen.findByText('Страница пользователей')).toBeInTheDocument();
+    expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+  });
+
+  it('closes the user menu on Escape and on outside click', async () => {
+    const user = userEvent.setup();
+    renderLayout(admin);
+    const toggle = screen.getByRole('button', { name: /admin/i });
+
+    await user.click(toggle);
+    expect(screen.getByRole('menu')).toBeInTheDocument();
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+
+    await user.click(toggle);
+    await user.click(screen.getByText('Список проектов'));
+    expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+  });
+
+  it('has no user menu for employee — nothing to put in it', () => {
+    renderLayout(employee);
+    expect(screen.queryByRole('button', { name: /jane doe/i })).not.toBeInTheDocument();
+  });
+
+  it('keeps the logo without the «Закупки» suffix and puts «Закупки» in the top nav', () => {
+    renderLayout(employee);
+    const sections = screen.getByRole('navigation', { name: 'Разделы' });
+    expect(within(sections).getByRole('link', { name: 'Закупки' })).toHaveAttribute('href', '/projects');
+    expect(screen.queryByText(/·\s*Закупки/)).not.toBeInTheDocument();
+  });
+
+  it('marks «Закупки» active and shows its subsections in the same row on any procurement page', () => {
+    renderLayout(employee, '/suppliers');
+    const sections = screen.getByRole('navigation', { name: 'Разделы' });
+    expect(within(sections).getByRole('link', { name: 'Закупки' })).toHaveAttribute('aria-current', 'page');
+    expect(screen.getByRole('navigation', { name: 'Закупки' })).toBeInTheDocument();
+  });
+
+  it.each(['/measurements', '/users'])('hides the procurement sub-nav on %s', (path) => {
+    renderLayout(admin, path);
+    expect(screen.queryByRole('navigation', { name: 'Закупки' })).not.toBeInTheDocument();
+    const sections = screen.getByRole('navigation', { name: 'Разделы' });
+    expect(within(sections).getByRole('link', { name: 'Закупки' })).not.toHaveAttribute('aria-current');
   });
 });

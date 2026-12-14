@@ -25,13 +25,6 @@
   width: auto;
 }
 
-.brandSuffix {
-  font-family: var(--font-heading);
-  font-size: var(--text-base-alt);
-  color: var(--color-text-tertiary-alt);
-  font-weight: 500;
-}
-
 .divider {
   width: 1px;
   height: 26px;
@@ -40,8 +33,9 @@
 
 .nav {
   display: flex;
+  align-items: center;
   gap: var(--space-9);
-  font-size: var(--text-base-alt);
+  font-size: var(--text-md);
   font-weight: 500;
 }
 
@@ -50,9 +44,54 @@
   color: var(--color-text-secondary-alt);
 }
 
+.navItem:hover {
+  color: var(--color-text);
+}
+
 .navItemActive {
   color: var(--color-text);
   font-weight: 700;
+}
+
+/* «Закупки › …»: разделитель стоит ближе к своим соседям, чем пункты друг
+   к другу, чтобы «Закупки» и подразделы читались как одна группа. */
+.crumbSeparator {
+  margin: 0 calc(-1 * var(--space-4));
+  font-size: var(--text-lg);
+  line-height: 1;
+  color: var(--color-text-tertiary-alt);
+}
+
+/* Подразделы закупок — та же строка, чуть мельче раздела. */
+.subnav {
+  display: flex;
+  align-items: center;
+  gap: var(--space-7);
+  font-size: var(--text-base-alt);
+}
+
+.subnavItem,
+.subnavItemActive {
+  color: var(--color-text-secondary-alt);
+  text-decoration: underline 2px transparent;
+  text-underline-offset: 7px;
+}
+
+.subnavItem:hover {
+  color: var(--color-text);
+}
+
+.subnavItemActive {
+  color: var(--color-text);
+  font-weight: 700;
+  text-decoration-color: var(--color-accent);
+}
+
+/* Отделяет подразделы закупок от следующего раздела («Замеры»). */
+.sectionDivider {
+  width: 1px;
+  height: 18px;
+  background: var(--color-border);
 }
 
 .content {
@@ -83,6 +122,79 @@
 .userEmail {
   font-size: var(--text-xs-alt);
   color: var(--color-text-tertiary-alt);
+}
+
+.userMenuAnchor {
+  position: relative;
+}
+
+.userMenuButton {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-1) var(--space-3);
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: none;
+  font: inherit;
+  text-align: right;
+  cursor: pointer;
+}
+
+.userMenuButton:hover,
+.userMenuButton[aria-expanded='true'] {
+  background: var(--color-surface-subtle);
+  border-color: var(--color-border-subtle);
+}
+
+.chevron,
+.chevronOpen {
+  width: 7px;
+  height: 7px;
+  border-right: 1.5px solid var(--color-text-tertiary-alt);
+  border-bottom: 1.5px solid var(--color-text-tertiary-alt);
+  transform: translateY(-2px) rotate(45deg);
+  transition: transform 0.15s;
+}
+
+.chevronOpen {
+  transform: translateY(2px) rotate(-135deg);
+}
+
+.userMenu {
+  position: absolute;
+  top: calc(100% + var(--space-2));
+  right: 0;
+  z-index: 50;
+  min-width: 100%;
+  padding: var(--space-2);
+  display: flex;
+  flex-direction: column;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-popover-sm);
+}
+
+.userMenuItem,
+.userMenuItemActive {
+  padding: var(--space-3) var(--space-5);
+  border-radius: var(--radius-xs);
+  font-size: var(--text-base-alt);
+  font-weight: 500;
+  color: var(--color-text-secondary-alt);
+  white-space: nowrap;
+}
+
+.userMenuItem:hover {
+  background: var(--color-surface-subtle);
+  color: var(--color-text);
+}
+
+.userMenuItemActive {
+  background: var(--color-accent-tint);
+  color: var(--color-text);
+  font-weight: 700;
 }
 
 .logoutButton {

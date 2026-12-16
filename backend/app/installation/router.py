@@ -25,7 +25,7 @@ from app.installation.report import (
     report,
     review_rows,
 )
-from app.installation.review import annotate, classify, number, registry
+from app.installation.review import annotate, classify, number, registry, related_index
 from app.installation.snapshot import SOURCE
 
 router = APIRouter(prefix="/installation", dependencies=[Depends(require_module("installation"))])
@@ -278,9 +278,10 @@ def get_report(
                     others = [m for m in group if m["id"] != entry["id"]]
                     classify(entry, {label: others})
                     repeated[entry["id"]] = (label, entry["reason"])
+        related = related_index(existing)
         for item in review:
             annotate(item, routes)
-            matches = classify(item, existing)
+            matches = classify(item, existing, related)
             if matches:
                 comparisons[item["id"]] = matches
     else:

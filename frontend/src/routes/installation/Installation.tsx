@@ -511,9 +511,10 @@ function editable(row: Row | ReviewRow, key: string): row is Row {
   );
 }
 const reasons: Record<string, string> = {
-  ready: 'Есть окончание · проверить суммы',
   same: 'Совпали номер, окончание и выручка',
   number: 'Совпал номер · сверить даты и суммы',
+  similar: 'Похожий номер · разные пометки',
+  ready: 'Есть окончание · проверить суммы',
   closed: 'Сделка закрыта · проверить дату окончания',
   started: 'Есть начало · нет окончания',
   undated: 'Нет обеих дат',
@@ -929,6 +930,9 @@ function Projects({
                           {report.comparisons?.[r.id]?.map((m) => (
                             <details key={String(m.id)} className={s.match}>
                               <summary>Реестр · {fmt('E', m.E)} · {fmt('L', m.L)}</summary>
+                              {r.E && r.E === m.E && r.L != null && r.L === m.L && (
+                                <div>Окончание и выручка совпадают</div>
+                              )}
                               <div>{gaps(m) ? 'Не заполнено · ' + gaps(m) : 'Выручка, материалы и монтаж внесены'}</div>
                               <b>{m.C} · {m.F || 'Без типа'}</b>
                               <div>Начало {fmt('D', m.D)}</div>
@@ -954,6 +958,7 @@ function Projects({
                                 onClick={async () => {
                                   if (
                                     !window.confirm(
+                                      (r.reason === 'similar' ? 'Есть похожий номер. Сверьте запись в реестре. ' : '') +
                                       'Включить ' +
                                         r.C +
                                         ' в отчёт за ' +

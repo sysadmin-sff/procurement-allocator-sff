@@ -679,3 +679,18 @@ def test_include_guards_against_normalized_number():
         with pytest.raises(HTTPException) as error:
             include("id:777", Include(version=1), db)
         assert error.value.status_code == 409 and "номер" in error.value.detail
+
+
+def test_annotated_number_only_suggests_matching_part():
+    from app.installation.review import classify, related_index
+
+    existing = {"42": [{"C": "42", "L": 50}], "42 бетон": [{"C": "42 бетон", "L": 30}]}
+    related = related_index(existing)
+    for label, price in [("#42 - B2B", 50), ("42/1", 50), ("42 FIN", 50), ("#42 - B2B бетон", 30)]:
+        row = {"C": label}
+        matches = classify(row, existing, related)
+        assert row["reason"] == "similar" and not row["duplicate"]
+        assert [m["L"] for m in matches] == [price]
+    row = {"C": "42    бетон"}
+    classify(row, existing, related)
+    assert row["duplicate"]

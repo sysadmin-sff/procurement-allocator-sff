@@ -1,5 +1,6 @@
 """Read-only reconciliation with the existing register across all years."""
 
+import re
 from collections import defaultdict
 
 from app.installation.crm import number_key
@@ -23,7 +24,7 @@ PERMIT = {
 
 
 def number(row):
-    label = number_key(row.get("C"))
+    label = " ".join(number_key(row.get("C")).split())
     return "" if "без номера" in label else label
 
 
@@ -55,9 +56,28 @@ def annotate(row, routes):
         row["stage"] = PERMIT.get(stage, f"Этап {stage}")
 
 
-def classify(row, existing):
+def related_key(row):
+    key = number(row)
+    match = re.match(r"^(\d+)(?=$|[ /-])", key)
+    if not match:
+        return None
+    return (match[1], key.endswith(" бетон"), key.endswith(" motorized"))
+
+
+def related_index(existing):
+    related = defaultdict(list)
+    for group in existing.values():
+        for row in group:
+            if key := related_key(row):
+                related[key].append(row)
+    return related
+
+
+def classify(row, existing, related=None):
     matches = existing.get(number(row), [])
     row["duplicate"] = bool(matches)
+    if not matches and related:
+        matches = related.get(related_key(row), [])
     exact = any(
         row.get("E")
         and row.get("L") is not None
@@ -67,6 +87,8 @@ def classify(row, existing):
     )
     if row.get("unavailable"):
         reason = "missing"
+    elif matches and not row["duplicate"]:
+        reason = "similar"
     elif matches:
         reason = "same" if exact else "number"
     elif row.get("lost"):

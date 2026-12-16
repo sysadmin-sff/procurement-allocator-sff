@@ -48,7 +48,10 @@ jobs:
             "$pg/initdb" -D "$RUNNER_TEMP/test-pg" -U postgres \
               --auth=scram-sha-256 --pwfile="$RUNNER_TEMP/pg-password"
             "$pg/pg_ctl" -D "$RUNNER_TEMP/test-pg" -l "$RUNNER_TEMP/postgres.log" \
-              -o '-h 127.0.0.1 -p 55432' -w start
+              -o "-k $RUNNER_TEMP -h 127.0.0.1 -p 55432" -w start || {
+              grep -E 'FATAL|ERROR' "$RUNNER_TEMP/postgres.log" | sed 's/^/::error::/' || true
+              exit 1
+            }
           fi
           for i in {1..30}; do
             if PGPASSWORD=disposable psql -h 127.0.0.1 -p 55432 -U postgres -d postgres -Atc \

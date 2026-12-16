@@ -100,9 +100,10 @@ def apply(db, found, ids, full, settings):
             for work in db.query(GanttWork).filter_by(lead_id=lead_id, removed_at=None):
                 work.removed_at = work.updated_at = when
                 works += 1
-    if full or updates:
+    routes = crm.routes(raw, leads, keys, full)
+    if full or updates or routes != raw.get("crm_routes", {}):
         links = crm.legacy_links(existing, leads) if full else raw.get("legacy_links", {})
-        crm.save_updates(db, updates, when, links, year)
+        crm.save_updates(db, updates, when, links, year, routes)
     if full or leads or works:
         state = db.get(GanttSyncState, "poll")
         if state is None:

@@ -23,6 +23,7 @@ type Report = {
   withConcrete?: boolean;
   undated: Row[];
   history?: Row[];
+  comparisons?: Record<string, Values[]>;
   review?: (Row | ReviewRow)[];
 };
 const columns: Record<string, string> = {
@@ -509,6 +510,32 @@ function editable(row: Row | ReviewRow, key: string): row is Row {
     (manual.includes(key) || ((!!row.other || !!row.manual) && !calculated.includes(key)))
   );
 }
+const reasons: Record<string, string> = {
+  ready: 'Есть окончание · проверить суммы',
+  same: 'Совпали номер, окончание и выручка',
+  number: 'Совпал номер · сверить даты и суммы',
+  closed: 'Сделка закрыта · проверить дату окончания',
+  started: 'Есть начало · нет окончания',
+  undated: 'Нет обеих дат',
+  unnumbered: 'Нет номера сделки',
+  lost: 'Закрыто без реализации',
+  missing: 'CRM не вернула сделку по ID',
+};
+
+function gaps(row: Values) {
+  return ['L', 'Z', 'AB'].filter((k) => row[k] == null).map((k) => columns[k]).join(', ');
+}
+
+function projectLists(report: Report) {
+  const all = [...report.months.flatMap((m) => m.rows), ...(report.history ?? []),
+    ...report.undated, ...(report.review ?? [])];
+  const permit = all.filter((r) => r.permit).sort((a, b) => String(a.A).localeCompare(String(b.A)));
+  const repeated = all.filter((r) => r.repeat_key).sort((a, b) =>
+    Number(b.repeat_kind === 'same') - Number(a.repeat_kind === 'same') ||
+    String(a.repeat_key).localeCompare(String(b.repeat_key), 'ru', { numeric: true }));
+  return { permit, repeated };
+}
+
 function Projects({
   report,
   month,
@@ -579,15 +606,27 @@ function Projects({
   const unknown = report.undated.filter((r) => !r.D);
   const review = report.review ?? [];
   type Group = { name: string; rows: (Row | ReviewRow)[]; stats: Values | null };
+  const { permit, repeated } = projectLists(report);
+  const queue = params.get('reason') || '';
+  const reviewGroups = Object.entries(reasons).map(([key, name]) => ({
+    key, name, rows: review.filter((r) => r.reason === key), stats: null,
+  }));
   const pendingOpen = review.filter((r) => !r.E);
   const groups: Group[] =
-    scope === 'waiting'
+    scope === 'permit'
+      ? [{ name: 'Пермит · активные сделки', rows: permit, stats: null }]
+      : scope === 'repeated'
+      ? [{ name: 'Совпадения внутри реестра', rows: repeated, stats: null }]
+      : scope === 'waiting'
       ? [
-          { name: 'Без даты окончания · все годы', rows: report.undated, stats: null },
+          { name: 'Закрыты в CRM · нет окончания', rows: report.undated.filter((r) => r.won), stats: null },
+          { name: 'Без даты окончания · все годы', rows: report.undated.filter((r) => !r.won), stats: null },
           { name: 'На проверке · без окончания', rows: pendingOpen, stats: null },
         ]
       : scope === 'review'
-        ? [{ name: 'На проверке · все годы', rows: review, stats: null }]
+        ? review.every((r) => r.reason)
+          ? reviewGroups.filter((g) => !queue || !reasons[queue] || g.key === queue)
+          : [{ name: 'На проверке · все годы', rows: review, stats: null }]
         : scope === 'year'
           ? [
               ...report.months,
@@ -621,7 +660,7 @@ function Projects({
       (r) => !visibleIds.has(r.id) && deals.has(r.deal_url),
     );
     if (related.length) {
-      groups.push({ name: 'Связанные работы без окончания · вне итогов', rows: related, stats: null });
+      groups.push({ name: 'Связанные работы без окончания', rows: related, stats: null });
       related.forEach((r) => visibleIds.add(r.id));
     }
     if (search) {
@@ -632,7 +671,7 @@ function Projects({
         ...(report.history ?? []),
       ];
       groups.push({
-        name: 'Другие периоды · вне итогов',
+        name: 'Другие периоды · учёт по дате окончания',
         rows: outside.filter((r) => !visibleIds.has(r.id)),
         stats: null,
       });
@@ -647,6 +686,8 @@ function Projects({
           [
             r.C,
             r.K,
+            r.pipeline,
+            r.stage,
             r.A,
             r.F,
             String(r.deal_url ?? '')
@@ -691,6 +732,41 @@ function Projects({
           onChange={(e) => setQuery(e.target.value)}
         />
       </div>
+      {report.crm && (
+        <nav className={s.lists} aria-label="Разбор проектов">
+          {[
+            ['year', 'Реестр за год'],
+            ['permit', 'Пермит · ' + new Set(permit.map((r) => String(r.A).split('_')[0])).size],
+            ['review', 'На проверке · ' + review.length],
+            ['repeated', 'Повтор номера в реестре · ' + new Set(repeated.map((r) => r.repeat_key)).size],
+          ].map(([key, label]) => (
+            <button key={key} aria-pressed={scope === key} onClick={() => {
+              const next = new URLSearchParams(params);
+              next.set('month', key);
+              next.delete('reason');
+              next.delete('q');
+              setQuery('');
+              setDifferences(false);
+              navigate(next);
+            }}>{label}</button>
+          ))}
+        </nav>
+      )}
+      {scope === 'review' && report.crm && (
+        <label className={s.filter}>Причина
+          <select value={queue} onChange={(e) => {
+            const next = new URLSearchParams(params);
+            if (e.target.value) next.set('reason', e.target.value);
+            else next.delete('reason');
+            navigate(next);
+          }}>
+            <option value="">Все причины ({review.length})</option>
+            {reviewGroups.map((g) => <option key={g.key} value={g.key}>{g.name} ({g.rows.length})</option>)}
+          </select>
+        </label>
+      )}
+      {scope === 'permit' && <p className={s.notice}>Активные сделки в воронке «Пермит» за все годы. Бетон и Motorized показаны отдельными строками. Этап указан под номером сделки.</p>}
+      {scope === 'repeated' && <p className={s.notice}>Строки основного реестра с одинаковыми номерами за все годы. Сначала проверьте совпадения по дате окончания и выручке. У одного номера могут быть разные работы.</p>}
       {adding && (
         <form
           className={s.newWork}
@@ -771,7 +847,7 @@ function Projects({
       {review.length > 0 && (
         <p>
           {report.crm
-            ? 'На проверке — проекты вне итогов. Расходы можно сохранить сразу. Перед включением в отчёт проверьте, что проект не учтён ранее.'
+            ? 'Строки на проверке не входят в выручку, расходы и прибыль до подтверждения. Совпадение номера отмечается отдельно. Без даты окончания работа не попадает в итог месяца.'
             : 'Архивные строки без связи доступны только для просмотра.'}
         </p>
       )}
@@ -829,25 +905,47 @@ function Projects({
                           {!!r.concrete && !report.withConcrete && (
                             <small className={s.reason}>Бетон · вне итогов</small>
                           )}
-                          {!isReview(r) && !r.manual && r.C.includes('без номера') && (
-                            <small> · {String(r.A).split('_')[0]}</small>
+                          {scope === 'permit' && !r.pending && (
+                            <small className={s.stage}>{r.E ? 'В реестре · есть окончание' : 'В реестре · без окончания'}</small>
+                          )}
+                          {!!r.pipeline && (
+                            <small className={s.stage}>{[r.pipeline, r.stage].filter(Boolean).join(' · ')}</small>
+                          )}
+                          {!r.pending && !r.E && !!r.won && (
+                            <small className={s.reason}>Проверить дату окончания в CRM</small>
+                          )}
+                          {(r.reason === 'ready' || scope === 'permit' || scope === 'repeated') && gaps(r) && (
+                            <small className={s.reason}>Не заполнено · {gaps(r)}</small>
+                          )}
+                          {!!r.repeat_kind && <small className={s.reason}>{reasons[String(r.repeat_kind)]}</small>}
+                          {!isReview(r) && !r.manual && (r.C.includes('без номера') || !!r.unavailable) && (
+                            <small> · ID {String(r.A).split('_')[0]}</small>
                           )}
                           {!isReview(r) && r.pending && (
                             <small className={s.reason}>
-                              {r.unavailable
-                                ? 'Нет ответа CRM'
-                                : r.duplicate
-                                  ? 'Совпадает номер'
-                                  : r.C.includes('без номера')
-                                    ? 'Нет номера сделки'
-                                    : !r.E
-                                      ? 'В работе'
-                                      : 'Вне итогов'}
+                              {reasons[String(r.reason)] || 'Ожидает подтверждения'}
                             </small>
                           )}
+                          {report.comparisons?.[r.id]?.map((m) => (
+                            <details key={String(m.id)} className={s.match}>
+                              <summary>Реестр · {fmt('E', m.E)} · {fmt('L', m.L)}</summary>
+                              <div>{gaps(m) ? 'Не заполнено · ' + gaps(m) : 'Выручка, материалы и монтаж внесены'}</div>
+                              <b>{m.C} · {m.F || 'Без типа'}</b>
+                              <div>Начало {fmt('D', m.D)}</div>
+                              <div>Окончание {fmt('E', m.E)}</div>
+                              <div>Выручка {fmt('L', m.L)}</div>
+                              <div>Материалы {fmt('Z', m.Z)}</div>
+                              <div>Монтаж {fmt('AB', m.AB)}</div>
+                              <div>Прибыль {fmt('AI', m.AI)}</div>
+                              <Link to={'/installation/projects?month=year&q=' + encodeURIComponent(String(m.C))}>
+                                Найти в реестре
+                              </Link>
+                            </details>
+                          ))}
                           {!isReview(r) &&
                             r.pending &&
                             r.E &&
+                            !r.lost &&
                             !r.duplicate &&
                             !r.unavailable &&
                             !r.C.includes('без номера') && (
@@ -915,7 +1013,7 @@ function Projects({
                               {fmt(k, r[k])}
                             </>
                           ) : k === 'E' && !r.E ? (
-                            'В работе'
+                            r.won || r.lost || r.unavailable ? 'Нет даты' : 'В работе'
                           ) : (
                             fmt(k, r[k])
                           )}
@@ -1030,12 +1128,13 @@ export function Installation() {
   const month = report.months[Number(params.get('month')) - 1] ?? report.months[report.month - 1];
   const period = params.get('month');
   const scope =
-    view === 'projects' && (!period || ['year', 'waiting', 'review'].includes(period))
+    view === 'projects' && (!period || ['year', 'waiting', 'review', 'permit', 'repeated'].includes(period))
       ? period || 'year'
       : 'month';
   const choose = (m: number | string, y = report.year) => {
     const next = new URLSearchParams(params);
     next.set('year', String(y));
+    next.delete('reason');
     next.set('month', String(m));
     setParams(next);
   };
@@ -1074,7 +1173,7 @@ export function Installation() {
         <select
           aria-label="Год"
           value={report.year}
-          disabled={scope === 'waiting' || scope === 'review'}
+          disabled={['waiting', 'review', 'permit', 'repeated'].includes(scope)}
           onChange={(e) => choose(scope === 'year' ? scope : month.month, Number(e.target.value))}
         >
           {report.years.map((y) => (
@@ -1094,6 +1193,8 @@ export function Installation() {
                 Без окончания · все годы (
                 {report.undated.length + (report.review ?? []).filter((r) => !r.E).length})
               </option>
+              {report.crm && <option value="permit">Пермит · активные сделки</option>}
+              {report.crm && <option value="repeated">Повтор номера в реестре</option>}
               <option value="review">На проверке · все годы ({report.review?.length ?? 0})</option>
             </>
           )}

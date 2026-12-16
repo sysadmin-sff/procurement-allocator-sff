@@ -278,3 +278,20 @@ it('shows Motorized status and dedicated CRM expenses', async () => {
   expect(screen.getByText('$133')).toHaveAttribute('title', expect.stringContaining('Цена закупки'));
   expect(screen.getByText('$42')).toHaveAttribute('title', expect.stringContaining('Цена монтажа'));
 });
+
+it('separates comparisons from the permit list and shows accounting gaps', async () => {
+  open('/installation/projects?month=review&reason=same', {
+    ...sample, crm: true,
+    review: [
+      { id: 'id:82', A: '82', C: 'Pair', pending: true, duplicate: true, reason: 'same', E: '2026-11-01', version: 1 },
+      { id: 'id:83', A: '83', C: 'Open permit', permit: true, pipeline: 'Пермит', stage: 'Загрузить пермит', pending: true, reason: 'undated', version: 1 },
+    ],
+    comparisons: { 'id:82': [{ id: 'legacy:82', C: '#Pair', L: 500, Z: 0, E: '2026-11-01' }] },
+  });
+  expect(await screen.findByText(/Реестр · 01.11.2026/)).toBeInTheDocument();
+  expect(screen.queryByText('Open permit')).toBeNull();
+  fireEvent.click(screen.getByText(/^Пермит · 1$/));
+  expect(screen.getByText('Open permit')).toBeInTheDocument();
+  expect(screen.getByText('Пермит · Загрузить пермит')).toBeInTheDocument();
+  expect(screen.queryByText('Pair')).toBeNull();
+});

@@ -314,12 +314,27 @@ def sync(db, apply):
     if not apply:
         db.rollback()
         return
-    save_updates(db, updates, started, legacy_links(existing, leads), latest.year)
+    save_updates(
+        db,
+        updates,
+        started,
+        legacy_links(existing, leads),
+        latest.year,
+        routes({}, leads, keys, True),
+    )
     db.commit()
     print("Synced", started.isoformat(), flush=True)
 
 
-def save_updates(db, updates, started, links, year):
+def routes(raw, leads, keys, full):
+    result = {} if full else dict(raw.get("crm_routes", {}))
+    for key in keys:
+        result.pop(key.split("_")[0], None)
+    result.update({key: list(lead[:2]) for key, lead in leads.items()})
+    return result
+
+
+def save_updates(db, updates, started, links, year, crm_routes):
     if updates:
         db.execute(
             text("""
@@ -335,7 +350,9 @@ def save_updates(db, updates, started, links, year):
       WHERE year=:year
     """),
         dict(
-            meta=json.dumps({"crm_at": started.isoformat(), "legacy_links": links}),
+            meta=json.dumps(
+                {"crm_at": started.isoformat(), "legacy_links": links, "crm_routes": crm_routes}
+            ),
             year=year,
         ),
     )

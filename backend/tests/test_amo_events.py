@@ -84,6 +84,10 @@ def test_one_lead_updates_both_and_preserves_other_rows():
         assert db.scalar(text("SELECT edits FROM installation_rows WHERE id='id:55'")) == {"V": 42}
         assert apply(db, {55: lead}, {55}, False, cfg) == (0, 0)
 
+        assert raw["crm_routes"]["55"] == [crm.PIPELINES[0], 555]
+        lead["status_id"] = 70752518
+        assert apply(db, {55: lead}, {55}, False, cfg) == (0, 0)
+        assert snapshot(db)[1]["crm_routes"]["55"] == [crm.PIPELINES[0], 70752518]
         motor = records["id:55_motorized"]
         assert motor["pending"] and motor["L"] == 205
         lead["custom_fields_values"][0]["values"][0]["value"] = "Не делаем"

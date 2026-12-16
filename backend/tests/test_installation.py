@@ -636,3 +636,46 @@ def test_motorized_separate_costs_dates_and_totals():
     assert expand(leads)["42_motorized"]["L"] == 0
     del fields["785211"]
     assert expand(leads)["42_motorized"]["L"] == 155
+
+
+def test_reconcile_across_years_excluding_manual_and_separate_parts():
+    from app.installation.review import annotate, classify, registry
+
+    existing = registry(
+        [
+            dict(
+                id=key, source={"C": label, "E": "2025-02-01", "L": 100}, edits={"Z": 0}, version=1
+            )
+            for key, label in [("legacy:1", "# 77"), ("id:2_beton", "77 бетон"), ("manual:8", "77")]
+        ]
+    )
+    row = {"A": "77", "C": "77", "E": "2025-02-01", "L": 100}
+    matches = classify(row, existing)
+    assert len(matches) == 1 and matches[0]["Z"] == 0 and row["reason"] == "same"
+    row["E"] = None
+    classify(row, existing)
+    assert row["reason"] == "number"
+    row["C"] = "77 Motorized"
+    annotate(row, {"77": [8740498, 70752518]})
+    assert row["permit"] and row["stage"] == "Контроль статуса пермита"
+    classify(row, existing)
+    assert not row["duplicate"] and row["reason"] == "undated"
+    for status, reason in [(143, "lost"), (142, "closed")]:
+        item = {"A": "77_beton", "C": "83 бетон"}
+        annotate(item, {"77": [8740498, status]})
+        classify(item, existing)
+        assert "permit" not in item and item["reason"] == reason
+
+
+def test_include_guards_against_normalized_number():
+    from app.installation.router import Include, include
+
+    with SessionLocal() as db:
+        db.execute(
+            text("""INSERT INTO installation_rows(id,source,edits)
+        VALUES ('legacy:review1','{"C":"# 777","E":"2025-01-01"}','{}'),
+               ('id:777','{"A":"777","C":"777","pending": true,"E":"2026-02-01"}','{}')""")
+        )
+        with pytest.raises(HTTPException) as error:
+            include("id:777", Include(version=1), db)
+        assert error.value.status_code == 409 and "номер" in error.value.detail

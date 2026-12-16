@@ -759,3 +759,46 @@
   align-items: center;
   gap: 3px;
 }
+
+.lists, .filter {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 14px;
+  font-size: 13px;
+}
+.lists button[aria-pressed='true'] {
+  background: #104d47;
+  border-color: #104d47;
+  color: white;
+}
+.filter select { max-width: 100%; }
+.stage, .match, .reason {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: 1.45;
+}
+.stage, .match {
+  display: block;
+  font-weight: 500;
+  color: #456273;
+}
+.match {
+  margin-top: 5px;
+  padding: 6px;
+  border-radius: 5px;
+  background: #edf6f4;
+  font-size: 12px;
+}
+.match summary {
+  color: #0c635b;
+  cursor: pointer;
+}
+
+.page tbody th:has(.stage, .match, .reason) {
+  min-width: 215px;
+  max-width: 275px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}

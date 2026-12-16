@@ -25,6 +25,7 @@ from app.installation.report import (
     report,
     review_rows,
 )
+from app.installation.review import annotate, classify, number, registry
 from app.installation.snapshot import SOURCE
 
 router = APIRouter(prefix="/installation", dependencies=[Depends(require_module("installation"))])
@@ -162,14 +163,27 @@ def include(key: str, body: Include, db: Session = Depends(get_db)):
         raise HTTPException(409, "Запись изменилась. Обновите страницу")
     if row.get("unavailable") or not row.get("E") or "без номера" in row["C"]:
         raise HTTPException(422, "Сначала проверьте номер и дату окончания в amoCRM")
-    if db.scalar(
+    routes = (
+        db.scalar(
+            text(
+                "SELECT raw_rows->'crm_routes' FROM installation_snapshots "
+                "ORDER BY imported_at DESC LIMIT 1"
+            )
+        )
+        or {}
+    )
+    annotate(row, routes)
+    if row.get("lost"):
+        raise HTTPException(422, "Сделка закрыта без реализации")
+    names = db.scalars(
         text("""
-        SELECT count(*) FROM installation_rows WHERE active
-        AND id NOT LIKE 'manual:%' AND coalesce(source->>'pending','false') != 'true'
-        AND lower(trim(source->>'C'))=lower(trim(:name))
-    """),
-        {"name": row["C"]},
-    ):
+        SELECT source->>'C' FROM installation_rows WHERE active
+        AND id NOT LIKE 'manual:%' AND id NOT LIKE 'other:%'
+        AND coalesce(source->>'pending','false') != 'true'
+        AND NOT (source ? 'motor_disabled')
+    """)
+    )
+    if any(number({"C": name}) == number(row) for name in names):
         raise HTTPException(409, "Такой номер уже есть в реестре. Сначала сверьте проекты")
     db.execute(
         text("""
@@ -192,9 +206,9 @@ def attach_link(row, links):
 
 @router.get("/revision")
 def revision(db: Session = Depends(get_db)):
-    version = db.scalar(text(
-        "SELECT xmin::text FROM installation_snapshots ORDER BY imported_at DESC LIMIT 1"
-    ))
+    version = db.scalar(
+        text("SELECT xmin::text FROM installation_snapshots ORDER BY imported_at DESC LIMIT 1")
+    )
     return {"revision": version}
 
 
@@ -240,19 +254,35 @@ def get_report(
     raw = (snapshot["raw_rows"] or {}) if snapshot else {}
     crm_at = datetime.fromisoformat(raw["crm_at"]) if raw.get("crm_at") else None
     updated = crm_at or (snapshot["imported_at"] if snapshot else None)
+    comparisons = {}
+    repeated = {}
+    routes = raw.get("crm_routes", {})
     if crm_at:
         review = order_review([project(r) for r in rows if r["source"].get("pending")])
         rows = [r for r in rows if not r["source"].get("pending")]
-        names = set(
-            db.scalars(
+        candidates = (
+            rows
+            if include_history
+            else db.execute(
                 text("""
-            SELECT lower(trim(source->>'C')) FROM installation_rows WHERE active
-            AND id NOT LIKE 'manual:%' AND coalesce(source->>'pending','false') != 'true'
+            SELECT id,source,edits,version FROM installation_rows WHERE active
+            AND coalesce(source->>'pending','false') != 'true'
+            AND NOT (source ? 'motor_disabled')
         """)
-            )
+            ).mappings()
         )
+        existing = registry(candidates)
+        for label, group in existing.items():
+            if len(group) > 1:
+                for entry in group:
+                    others = [m for m in group if m["id"] != entry["id"]]
+                    classify(entry, {label: others})
+                    repeated[entry["id"]] = (label, entry["reason"])
         for item in review:
-            item["duplicate"] = item["C"].strip().lower() in names
+            annotate(item, routes)
+            matches = classify(item, existing)
+            if matches:
+                comparisons[item["id"]] = matches
     else:
         review = review_rows(raw)
     review_years = {
@@ -273,9 +303,13 @@ def get_report(
     result = report(rows, year, plans or [None] * 12)
     for group in [review, history, result["undated"], *(m["rows"] for m in result["months"])]:
         for row in group:
+            if row["id"] in repeated:
+                row["repeat_key"], row["repeat_kind"] = repeated[row["id"]]
+            annotate(row, routes)
             attach_link(row, raw.get("legacy_links", {}))
     return dict(
         history=order_review(history),
+        comparisons=comparisons,
         review=review,
         year=year,
         years=sorted({year, now.year, *years, *review_years}, reverse=True),

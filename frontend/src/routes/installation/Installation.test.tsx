@@ -355,3 +355,43 @@ it('moves only the selected row after explicit confirmation, or cancels without 
   expect(post).toHaveBeenCalledWith('/installation/projects/id%3A4/restore', { version: 5, confirmed: true });
   Object.assign(proto, { showModal, close });
 });
+
+it('opens a full-year search from review without carrying its reason filter', async () => {
+  open('/installation/projects?month=review&reason=similar', {
+    ...sample, crm: true,
+    review: [{ C: '#20605 - B2B', A: '55', id: 'id:55', pending: true, reason: 'similar', version: 1 }],
+    comparisons: { 'id:55': [{ id: 'legacy:15', C: '20605' }] },
+  });
+  const link = await screen.findByText('Найти за все годы ↗');
+  for (const el of [link, screen.getByText('Найти в реестре ↗')]) {
+    expect(el).toHaveAttribute('target', '_blank');
+    expect(el).toHaveAttribute('href', '/installation/projects?month=search&q=%2320605');
+  }
+  const form = screen.getByRole('search') as HTMLFormElement;
+  expect(form.target).toBe('_blank');
+  fireEvent.change(screen.getByRole('searchbox'), { target: { value: '20605' } });
+  expect(Object.fromEntries(new FormData(form))).toEqual({ month: 'search', q: '20605' });
+  expect(screen.getByLabelText('Причина')).toHaveValue('similar');
+});
+
+it('groups exact numbers across years and queues and keeps trash separate', async () => {
+  const row = { C: '# 20605', A: '123', id: 'id:123', E: '2026-02-15', version: 1 };
+  open('/installation/projects?month=search&q=%2320605', {
+    ...sample, crm: true, can_manage: true,
+    months: sample.months.map((m) => ({ ...m, rows: m.month === 2 ? [row] : [] })),
+    history: [{ ...row, id: 'legacy:1', C: '20605 FIN', E: '2024-02-01' }],
+    undated: [{ ...row, id: 'id:123_beton', C: '#20605 бетон', E: null }],
+    review: [{ ...row, id: 'id:78', C: '#20605 - B2B', pending: true, reason: 'similar' },
+      { ...row, id: 'id:80', C: '#206050', pending: true }],
+    trash: [{ ...row, id: 'id:79', C: '#20605/2', deleted_at: '2026-01-01' }],
+  });
+  expect(await screen.findByText('Найдено строк · 5.')).toBeInTheDocument();
+  expect(screen.getByText('В реестре · 2024 · 1')).toBeInTheDocument();
+  expect(screen.getByText('В реестре · без окончания · 1')).toBeInTheDocument();
+  expect(screen.getByText('Корзина · вне итогов · 1')).toBeInTheDocument();
+  expect(screen.queryByText('#206050')).toBeNull();
+  fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'fin' } });
+  expect(screen.getByText('Найдено строк · 1.')).toBeInTheDocument();
+  fireEvent.change(screen.getByRole('searchbox'), { target: { value: '' } });
+  expect(screen.getByText('Введите запрос для поиска.')).toBeInTheDocument();
+});

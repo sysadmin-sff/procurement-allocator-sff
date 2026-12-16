@@ -540,6 +540,35 @@ function gaps(row: Values) {
   return ['L', 'Z', 'AB'].filter((k) => row[k] == null).map((k) => columns[k]).join(', ');
 }
 
+function normalizeSearch(text: string) {
+  return text.trim().toLowerCase().replace(/^#\s*/, '').replace(/\s+/g, ' ');
+}
+
+function searchLink(row: Values) {
+  const name = String(row.C ?? '').trim();
+  const number = name.match(/^#?\s*(\d+)(?=$|[ /-])/);
+  const q = number ? '#' + number[1]
+    : !name || name.includes('без номера') ? String(row.A ?? '').split('_')[0] : name;
+  return '/installation/projects?' + new URLSearchParams({ month: 'search', q });
+}
+
+function searchGroups(report: Report) {
+  const years = new Map<string, Row[]>();
+  for (const row of [...report.months.flatMap((m) => m.rows), ...(report.history ?? [])]) {
+    const year = String(row.E || report.year).slice(0, 4);
+    if (!years.has(year)) years.set(year, []);
+    years.get(year)!.push(row);
+  }
+  return [
+    ...Array.from(years.keys()).sort().reverse().map((year) => ({
+      name: 'В реестре · ' + year, rows: years.get(year)!, stats: null,
+    })),
+    { name: 'В реестре · без окончания', rows: report.undated, stats: null },
+    { name: 'На проверке · все годы', rows: report.review ?? [], stats: null },
+    { name: 'Корзина · вне итогов', rows: report.trash ?? [], stats: null },
+  ];
+}
+
 function projectLists(report: Report) {
   const all = [...report.months.flatMap((m) => m.rows), ...(report.history ?? []),
     ...report.undated, ...(report.review ?? [])];
@@ -644,7 +673,16 @@ function Projects({
     next.set('month', end ? String(Number(end.slice(5, 7))) : 'waiting');
     navigate(next);
   }
-  const [query, setQuery] = useState(params.get('q') ?? '');
+  const globalSearch = scope === 'search';
+  const [localQuery, setQuery] = useState(params.get('q') ?? '');
+  const query = globalSearch ? params.get('q') ?? '' : localQuery;
+  function changeQuery(value: string) {
+    if (!globalSearch) return setQuery(value);
+    const next = new URLSearchParams(params);
+    if (value) next.set('q', value);
+    else next.delete('q');
+    navigate(next, { replace: true });
+  }
   const [differences, setDifferences] = useState(false);
   const [saved, setSaved] = useState('');
   const [target, setTarget] = useState<Row | null>(null);
@@ -689,8 +727,10 @@ function Projects({
     key, name, rows: review.filter((r) => r.reason === key), stats: null,
   }));
   const pendingOpen = review.filter((r) => !r.E);
-  const groups: Group[] =
-    scope === 'trash'
+  const search = normalizeSearch(query);
+  const groups: Group[] = globalSearch
+    ? search ? searchGroups(report) : []
+    : scope === 'trash'
       ? [{ name: 'Корзина · все годы', rows: report.trash ?? [], stats: null }]
       : scope === 'permit'
       ? [{ name: 'Пермит · активные сделки', rows: permit, stats: null }]
@@ -730,7 +770,6 @@ function Projects({
                 stats: null,
               },
             ];
-  const search = query.trim().toLowerCase();
   if (scope === 'year' || scope === 'month') {
     const visibleIds = new Set(groups.flatMap((group) => group.rows.map((r) => r.id)));
     const closed = scope === 'year' ? report.months.flatMap((m) => m.rows) : month.rows;
@@ -762,28 +801,20 @@ function Projects({
       rows: group.rows.filter(
         (r) =>
           (!differences || Object.keys(costSources).some((k) => r['comparison_' + k] != null)) &&
-          [
-            r.C,
-            r.K,
-            r.pipeline,
-            r.stage,
-            r.A,
-            r.F,
-            workLabel(String(r.F ?? ''), !!r.other),
-            String(r.deal_url ?? '')
-              .split('/')
-              .pop(),
-          ]
-            .join(' ')
-            .toLowerCase()
-            .includes(search),
+          (query.trim().startsWith('#') && /^\d+$/.test(search)
+            ? normalizeSearch(String(r.C ?? '')).match(/^\d+/)?.[0] === search
+            : [
+                r.C, r.K, r.pipeline, r.stage, r.A, r.F,
+                workLabel(String(r.F ?? ''), !!r.other),
+                String(r.deal_url ?? '').split('/').pop(),
+              ].some((value) => normalizeSearch(String(value ?? '')).includes(search))),
       ),
     }))
     .filter((g) => g.rows.length);
   return (
     <section className={s.panel}>
       <div className={s.head}>
-        <h2>Реестр проектов</h2>
+        <h2>{globalSearch ? 'Поиск по всем годам' : 'Реестр проектов'}</h2>
         {target && <TrashDialog row={target} close={() => { setTarget(null); reload(); }}
           done={(message) => { setTarget(null); setSaved(message); reload(); }} />}
         <button
@@ -808,11 +839,29 @@ function Projects({
         <span className={s.saveStatus} role="status">
           {saved}
         </span>
-        <input
-          placeholder="Проект, ID, тип или бригада"
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-        />
+        <form
+          className={s.searchBox}
+          role="search"
+          action="/installation/projects"
+          target="_blank"
+          rel="noopener noreferrer"
+          onSubmit={(e) => { if (globalSearch) e.preventDefault(); }}
+        >
+          <input type="hidden" name="month" value="search" />
+          <input
+            type="search"
+            name="q"
+            aria-label={globalSearch ? 'Поиск по всем годам' : 'Поиск в списке'}
+            placeholder="Проект, ID, тип или бригада"
+            value={query}
+            onChange={(e) => changeQuery(e.target.value)}
+          />
+          {!globalSearch && (
+            <button type="submit" title="Открыть результаты в новой вкладке">
+              Искать за все годы ↗
+            </button>
+          )}
+        </form>
       </div>
       {report.crm && (
         <nav className={s.lists} aria-label="Разбор проектов">
@@ -834,6 +883,13 @@ function Projects({
             }}>{label}</button>
           ))}
         </nav>
+      )}
+      {globalSearch && (
+        <p className={s.searchInfo}>
+          {search && <strong>Найдено строк · {filtered.flatMap((g) => g.rows).length}. </strong>}
+          Введите номер, ID сделки, тип работы или бригаду. Для точного номера добавьте #,
+          например #4711. Поиск включает связанные работы и все причины проверки.
+        </p>
       )}
       {scope === 'review' && report.crm && (
         <label className={s.filter}>Причина
@@ -939,7 +995,7 @@ function Projects({
       )}
 
       {filtered.length === 0 ? (
-        <p>Проектов по этим условиям нет.</p>
+        <p>{globalSearch && !search ? 'Введите запрос для поиска.' : 'Проектов по этим условиям нет.'}</p>
       ) : (
         <div key={scope + report.year + month.month} className={s.scroll}>
           <table>
@@ -1028,6 +1084,10 @@ function Projects({
                           {!isReview(r) && !r.deleted_at && r.pending && (
                             <small className={s.reason}>
                               {reasons[String(r.reason)] || 'Ожидает подтверждения'}
+                              {!globalSearch && (
+                                <Link className={s.findProject} target="_blank" rel="noopener noreferrer"
+                                  to={searchLink(r)}>Найти за все годы ↗</Link>
+                              )}
                             </small>
                           )}
                           {report.comparisons?.[r.id]?.map((m) => (
@@ -1044,8 +1104,8 @@ function Projects({
                               <div>Материалы {fmt('Z', m.Z)}</div>
                               <div>Монтаж {fmt('AB', m.AB)}</div>
                               <div>Прибыль {fmt('AI', m.AI)}</div>
-                              <Link to={'/installation/projects?month=year&q=' + encodeURIComponent(String(m.C))}>
-                                Найти в реестре
+                              <Link to={searchLink(m)} target="_blank" rel="noopener noreferrer">
+                                Найти в реестре ↗
                               </Link>
                             </details>
                           ))}
@@ -1237,13 +1297,14 @@ export function Installation() {
   const month = report.months[Number(params.get('month')) - 1] ?? report.months[report.month - 1];
   const period = params.get('month');
   const scope =
-    view === 'projects' && (!period || ['year', 'waiting', 'review', 'permit', 'repeated', 'trash'].includes(period))
+    view === 'projects' && (!period || ['year', 'waiting', 'review', 'permit', 'repeated', 'trash', 'search'].includes(period))
       ? period || 'year'
       : 'month';
   const choose = (m: number | string, y = report.year) => {
     const next = new URLSearchParams(params);
     next.set('year', String(y));
     next.delete('reason');
+    if (scope === 'search' && m !== 'search') next.delete('q');
     next.set('month', String(m));
     setParams(next);
   };
@@ -1282,7 +1343,7 @@ export function Installation() {
         <select
           aria-label="Год"
           value={report.year}
-          disabled={['waiting', 'review', 'permit', 'repeated', 'trash'].includes(scope)}
+          disabled={['waiting', 'review', 'permit', 'repeated', 'trash', 'search'].includes(scope)}
           onChange={(e) => choose(scope === 'year' ? scope : month.month, Number(e.target.value))}
         >
           {report.years.map((y) => (
@@ -1298,6 +1359,7 @@ export function Installation() {
           {view === 'projects' && (
             <>
               <option value="year">Весь год</option>
+              <option value="search">Поиск по всем годам</option>
               <option value="waiting">
                 Без окончания · все годы (
                 {report.undated.length + (report.review ?? []).filter((r) => !r.E).length})

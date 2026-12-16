@@ -840,3 +840,27 @@
 .page .trashDialog .danger { color: white; background: #b13229; border-color: #b13229; }
 .page .trashDialog .danger:hover { background: #93281f; }
 .trashDialog button:disabled { opacity: .55; cursor: default; }
+
+.searchBox {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.page .searchBox input { flex: 1 1 260px; min-width: 0; }
+.page .searchBox button {
+  color: #075e56;
+  background: #edf7f5;
+  border-color: #b5d9d2;
+  font-weight: 600;
+}
+.page .searchBox button:hover { background: #d9f0eb; }
+.page .findProject {
+  display: block;
+  width: fit-content;
+  margin-top: 4px;
+  color: #08685d;
+  font-weight: 600;
+  text-underline-offset: 3px;
+}
+.page .searchInfo { margin: 12px 0; color: #244758; }

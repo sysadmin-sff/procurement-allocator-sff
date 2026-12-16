@@ -256,6 +256,8 @@ def test_crm_sync_matches_fields_and_preserves_manual_edits():
     existing.update({r["id"]: json.loads(r["source"]) for r in updates})
     assert existing["id:3"]["Z"] == 12
     assert existing["id:3_beton"]["pending"]
+    assert "received_at" not in existing["id:3"]
+    assert existing["id:3_beton"]["received_at"].endswith("+00:00")
     assert not list(changes(existing, raw, leads, fresh, {"3", "3_beton"}))
     values["533517"] = "Клиент делает самостоятельно"
     assert "3_beton" not in expand(leads)
@@ -815,3 +817,25 @@ def test_trash_confirm_version_export_restore_and_permissions(monkeypatch):
             db.rollback()
             db.execute(text("TRUNCATE installation_rows, installation_snapshots"))
             db.commit()
+
+
+def test_import_and_incoming_share_a_deal_but_not_an_origin():
+    from unittest.mock import patch
+
+    with SessionLocal() as db, patch("app.installation.router.ensure_months"):
+        db.execute(
+            text("""INSERT INTO installation_snapshots(year,plans,imported_at,unmatched,raw_rows)
+            VALUES(2099,'[]',now(),0,
+            '{"feed":[{"A": 123}], "crm_at":"2026-12-16T10:00:00+00:00"}')""")
+        )
+        db.execute(
+            text("""INSERT INTO installation_rows(id,source)
+            VALUES ('id:123','{"A":"123","C":"Test","D":"2026-12-17"}'),
+                ('id:123_motorized','{"A":"123_motorized","C":"Test Motorized",
+                "D":"2026-12-17","pending": true}')""")
+        )
+        result = get_report(2026, db, True)
+        assert result["undated"][0]["origin_queue"] == "import"
+        assert result["review"][0]["origin_queue"] == "crm"
+        assert "received_at" not in result["review"][0]
+        assert result["annual"]["stats"]["count"] == 0

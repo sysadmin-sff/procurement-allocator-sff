@@ -80,15 +80,19 @@ it('shows monthly values without hover and changes the period from the chart', a
 it('keeps open projects separate, including unknown years and read-only exceptions', async () => {
   open('/installation/projects?year=2026');
   expect(await screen.findByLabelText('Месяц')).toHaveValue('year');
-  expect(screen.getByText(/Started/)).toBeInTheDocument();
-  expect(screen.getByText(/Unknown/)).toBeInTheDocument();
+  expect(screen.queryByText(/Started/)).toBeNull();
+  expect(screen.queryByText(/Unknown/)).toBeNull();
   expect(screen.queryByText(/Previous/)).toBeNull();
+  expect(screen.queryByText(/Unlinked/)).toBeNull();
+  expect(screen.getAllByText('Итого за месяц')).toHaveLength(12);
+  fireEvent.click(screen.getByText('Все за период'));
+  expect(screen.getByText(/Started/)).toBeInTheDocument();
   expect(screen.getByText(/Unlinked/).closest('button')).toBeNull();
-  const totals = screen.getAllByText('Итого за месяц');
-  expect(totals).toHaveLength(12);
-  expect(
-    totals[11].compareDocumentPosition(screen.getByText(/Started/)) & Node.DOCUMENT_POSITION_FOLLOWING,
-  ).toBeTruthy();
+  expect(screen.queryByText(/Unknown/)).toBeNull();
+  expect(screen.queryByText(/Previous/)).toBeNull();
+  fireEvent.change(screen.getByLabelText('Месяц'), { target: { value: 'undated' } });
+  expect(screen.getByText(/Unknown/)).toBeInTheDocument();
+  expect(screen.queryByText(/Started/)).toBeNull();
   fireEvent.change(screen.getByLabelText('Месяц'), { target: { value: 'waiting' } });
   expect(screen.getByText(/Previous/)).toBeInTheDocument();
   expect(screen.queryByText(/Unlinked/)).toBeNull();
@@ -141,12 +145,12 @@ it('cancels the cell with Escape and moves down the column on Enter', async () =
   first.focus();
   fireEvent.change(first, { target: { value: '41+2' } });
   fireEvent.keyDown(first, { key: 'Enter' });
-  expect(screen.getByLabelText('Монтаж · Unknown')).toHaveFocus();
+  expect(screen.getByLabelText('Монтаж · Previous')).toHaveFocus();
   await screen.findByText('Изменения сохранены');
   expect(patch).toHaveBeenCalledTimes(1);
 });
 
-it('keeps the open installation visible next to a year containing its completed concrete work', async () => {
+it('uses each work date even when the same deal has concrete in a different period', async () => {
   const deal_url = 'https://screenfactory.amocrm.ru/leads/detail/20505787';
   const main = { id: 'id:20505787', C: '#4377', D: '2027-01-25', deal_url, version: 1 };
   const concrete = { id: 'id:20505787_beton', C: '#4377 бетон', E: '2026-11-19', deal_url, version: 1 };
@@ -157,20 +161,13 @@ it('keeps the open installation visible next to a year containing its completed 
     review: [],
     history: [{ C: '#4321', id: 'id:123', E: '2025-04-20', version: 1 }],
   });
-  expect(await screen.findByText(/Связанные работы без окончания/)).toBeInTheDocument();
-  expect(screen.queryByText('Рекламация')).toBeNull();
-  expect(screen.queryByText('Устранение')).toBeNull();
+  expect(await screen.findByText(/4377 бетон/)).toBeInTheDocument();
+  fireEvent.click(screen.getByText('Все за период'));
+  expect(screen.queryByText('25.01.2027')).toBeNull();
   expect(screen.queryByText('#4321')).toBeNull();
-  const search = screen.getByPlaceholderText('Проект, ID, тип или бригада');
-  fireEvent.change(search, { target: { value: '4377' } });
-  expect(screen.getAllByRole('link', { name: /4377/ })).toHaveLength(2);
-  expect(screen.getByText('25.01.2027')).toBeInTheDocument();
-  fireEvent.change(search, { target: { value: '4321' } });
-  expect(screen.getByText('#4321')).toBeInTheDocument();
-  expect(screen.getByText(/Другие периоды/)).toBeInTheDocument();
-  fireEvent.change(search, { target: { value: '' } });
   fireEvent.change(screen.getByLabelText('Месяц'), { target: { value: '11' } });
-  expect(screen.getAllByRole('link', { name: /4377/ })).toHaveLength(2);
+  expect(screen.getAllByRole('link', { name: /4377/ })).toHaveLength(1);
+  expect(screen.queryByText('25.01.2027')).toBeNull();
   expect(screen.getAllByText('Итого за месяц')).toHaveLength(1);
 });
 
@@ -394,4 +391,44 @@ it('groups exact numbers across years and queues and keeps trash separate', asyn
   expect(screen.getByText('Найдено строк · 1.')).toBeInTheDocument();
   fireEvent.change(screen.getByRole('searchbox'), { target: { value: '' } });
   expect(screen.getByText('Введите запрос для поиска.')).toBeInTheDocument();
+});
+
+it('shows both open parts in their start month and keeps them outside the totals', async () => {
+  const main = { id: 'id:12', A: '12', C: '#5172', D: '2026-12-17', version: 1 };
+  const motor = { ...main, id: 'id:12_motorized', A: '12_motorized', C: '#5172 Motorized',
+    pending: true, reason: 'started', origin_queue: 'crm' };
+  open('/installation/projects?year=2026&month=12', {
+    ...sample, crm: true, undated: [main, ...sample.undated], review: [motor],
+  });
+  expect(await screen.findByText('#5172')).toBeInTheDocument();
+  expect(screen.getByText('#5172 Motorized')).toBeInTheDocument();
+  expect(screen.getAllByText('17.12.2026')).toHaveLength(2);
+  expect(screen.queryByText(/Unknown/)).toBeNull();
+  fireEvent.click(screen.getByText('На проверке за период · 1', { selector: 'button' }));
+  expect(screen.queryByText('#5172')).toBeNull();
+  expect(screen.getByText('#5172 Motorized')).toBeInTheDocument();
+  expect(screen.queryByText('Итого за месяц')).toBeNull();
+  fireEvent.click(screen.getByText('Поступления CRM · 1'));
+  expect(screen.getByText('Начало · 12.2026 ↗')).toHaveAttribute('href', '/installation/projects?year=2026&month=12');
+});
+
+it('orders CRM arrivals by first appearance and separates older imports', async () => {
+  const base = { version: 1, pending: true, reason: 'started', origin_queue: 'crm' };
+  open('/installation/projects?month=incoming', {
+    ...sample, crm: true, review: [
+      { ...base, id: 'id:1', C: 'Old', origin_queue: 'import' },
+      { ...base, id: 'id:2', C: 'Earlier', received_at: '2026-12-17T01:00:00Z' },
+      { ...base, id: 'id:3', C: 'Recent', received_at: '2026-12-17T02:00:00Z' },
+      { ...base, id: 'id:4', C: 'Untracked' },
+    ],
+  });
+  expect(await screen.findByText('Recent')).toBeInTheDocument();
+  expect(screen.getByText('Recent').compareDocumentPosition(screen.getByText('Earlier')) &
+    Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(screen.queryByText('Old')).toBeNull();
+  expect(screen.getByText(/После импорта · время неизвестно/)).toBeInTheDocument();
+  fireEvent.click(screen.getByText('На проверке · 4', { selector: 'button' }));
+  fireEvent.change(screen.getByLabelText('Источник'), { target: { value: 'import' } });
+  expect(screen.getByText('Old')).toBeInTheDocument();
+  expect(screen.queryByText('Recent')).toBeNull();
 });

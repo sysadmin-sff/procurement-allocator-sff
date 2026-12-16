@@ -541,12 +541,13 @@ function gaps(row: Values) {
 }
 
 function normalizeSearch(text: string) {
-  return text.trim().toLowerCase().replace(/^#\s*/, '').replace(/\s+/g, ' ');
+  return text.trim().toLowerCase().replace(/^#\s*/, '').replace(/\s+/g, ' ')
+    .replace(/^(\d{2})-(\d{2})(?=$|\s)/, '$1$2');
 }
 
 function searchLink(row: Values) {
   const name = String(row.C ?? '').trim();
-  const number = name.match(/^#?\s*(\d+)(?=$|[ /-])/);
+  const number = normalizeSearch(name).match(/^#?\s*(\d+)(?=$|[ /-])/);
   const q = number ? '#' + number[1]
     : !name || name.includes('без номера') ? String(row.A ?? '').split('_')[0] : name;
   return '/installation/projects?' + new URLSearchParams({ month: 'search', q });
@@ -569,6 +570,23 @@ function searchGroups(report: Report) {
   ];
 }
 
+const receiptDate = new Intl.DateTimeFormat('ru-RU', {
+  timeZone: 'America/New_York', day: '2-digit', month: '2-digit', year: 'numeric',
+  hour: '2-digit', minute: '2-digit',
+});
+
+function workPeriod(row: Row | ReviewRow) {
+  const date = String(row.E || row.D || '');
+  if (!date) return <span>Без дат</span>;
+  const [year, month] = date.split('-');
+  return (
+    <Link target="_blank" rel="noopener noreferrer"
+      to={'/installation/projects?year=' + year + '&month=' + Number(month)}>
+      {row.E ? 'Окончание' : 'Начало'} · {month}.{year} ↗
+    </Link>
+  );
+}
+
 function projectLists(report: Report) {
   const all = [...report.months.flatMap((m) => m.rows), ...(report.history ?? []),
     ...report.undated, ...(report.review ?? [])];
@@ -576,7 +594,9 @@ function projectLists(report: Report) {
   const repeated = all.filter((r) => r.repeat_key).sort((a, b) =>
     Number(b.repeat_kind === 'same') - Number(a.repeat_kind === 'same') ||
     String(a.repeat_key).localeCompare(String(b.repeat_key), 'ru', { numeric: true }));
-  return { permit, repeated };
+  const incoming = all.filter((row) => row.origin_queue === 'crm')
+    .sort((a, b) => String(b.received_at ?? '').localeCompare(String(a.received_at ?? '')));
+  return { permit, repeated, incoming };
 }
 
 function TrashDialog({ row, close, done }: {
@@ -669,6 +689,8 @@ function Projects({
   function showPeriod(end: string) {
     const next = new URLSearchParams(params);
     next.delete('q');
+    next.delete('subset');
+    next.delete('origin');
     next.set('year', end.slice(0, 4) || String(report.year));
     next.set('month', end ? String(Number(end.slice(5, 7))) : 'waiting');
     navigate(next);
@@ -716,85 +738,74 @@ function Projects({
       throw err;
     }
   };
-  const inYear = (r: Row | ReviewRow) => String(r.E || r.D || '').startsWith(report.year + '-');
-  const waiting = report.undated.filter(inYear);
-  const unknown = report.undated.filter((r) => !r.D);
   const review = report.review ?? [];
   type Group = { name: string; rows: (Row | ReviewRow)[]; stats: Values | null };
-  const { permit, repeated } = projectLists(report);
+  const { permit, repeated, incoming } = projectLists(report);
   const queue = params.get('reason') || '';
+  const origin = params.get('origin') || '';
   const reviewGroups = Object.entries(reasons).map(([key, name]) => ({
-    key, name, rows: review.filter((r) => r.reason === key), stats: null,
+    key, name, rows: review.filter((r) => r.reason === key && (!origin || r.origin_queue === origin)),
+    stats: null,
   }));
-  const pendingOpen = review.filter((r) => !r.E);
   const search = normalizeSearch(query);
+  const periodView = scope === 'year' || scope === 'month';
+  const periodKey = scope === 'year'
+    ? String(report.year) : report.year + '-' + String(month.month).padStart(2, '0');
+  const inPeriod = (r: Row | ReviewRow) => String(r.E || r.D || '').startsWith(periodKey + '-');
+  const closed = scope === 'year' ? report.months : [month];
+  const openRows = [...report.undated, ...review.filter((r) => !r.E)];
+  const noDates = openRows.filter((r) => !r.D);
+  const openPeriod = openRows.filter(inPeriod).sort((a, b) =>
+    String(a.D).localeCompare(String(b.D)) ||
+    String(a.A ?? a.C).localeCompare(String(b.A ?? b.C), 'ru', { numeric: true }));
+  const periodReview = review.filter(inPeriod);
+  const subset = params.get('subset') ?? '';
+  const selected = ['all', 'closed', 'open', 'pending'].includes(subset)
+    ? subset : scope === 'year' ? 'closed' : 'all';
+  const periodGroups: Group[] = [];
+  if (selected === 'all' || selected === 'closed') periodGroups.push(...closed);
+  if (selected === 'all' || selected === 'open') {
+    periodGroups.push({ name: 'Без окончания · по дате начала', rows: openPeriod, stats: null });
+  }
+  if (selected === 'all' || selected === 'pending') {
+    periodGroups.push({
+      name: selected === 'all' ? 'На проверке · есть окончание' : 'На проверке · выбранный период',
+      rows: selected === 'all' ? periodReview.filter((r) => r.E) : periodReview, stats: null,
+    });
+  }
+  function setFilter(key: string, value: string) {
+    const next = new URLSearchParams(params);
+    if (value) next.set(key, value);
+    else next.delete(key);
+    if (key === 'origin') next.delete('reason');
+    navigate(next);
+  }
   const groups: Group[] = globalSearch
     ? search ? searchGroups(report) : []
+    : scope === 'incoming'
+      ? [
+          { name: 'Новые поступления · сначала последние', rows: incoming.filter((r) => r.received_at), stats: null },
+          { name: 'После импорта · время неизвестно', rows: incoming.filter((r) => !r.received_at), stats: null },
+        ]
+    : scope === 'undated'
+      ? [{ name: 'Без начала и окончания · все годы', rows: noDates, stats: null }]
     : scope === 'trash'
       ? [{ name: 'Корзина · все годы', rows: report.trash ?? [], stats: null }]
-      : scope === 'permit'
+    : scope === 'permit'
       ? [{ name: 'Пермит · активные сделки', rows: permit, stats: null }]
-      : scope === 'repeated'
+    : scope === 'repeated'
       ? [{ name: 'Совпадения внутри реестра', rows: repeated, stats: null }]
-      : scope === 'waiting'
+    : scope === 'waiting'
       ? [
-          { name: 'Закрыты в CRM · нет окончания', rows: report.undated.filter((r) => r.won), stats: null },
-          { name: 'Без даты окончания · все годы', rows: report.undated.filter((r) => !r.won), stats: null },
-          { name: 'На проверке · без окончания', rows: pendingOpen, stats: null },
+          { name: 'Есть начало · без окончания', rows: openRows.filter((r) => r.D)
+            .sort((a, b) => String(b.D).localeCompare(String(a.D))), stats: null },
+          { name: 'Без начала и окончания · все годы', rows: noDates, stats: null },
         ]
-      : scope === 'review'
-        ? review.every((r) => r.reason)
-          ? reviewGroups.filter((g) => !queue || !reasons[queue] || g.key === queue)
-          : [{ name: 'На проверке · все годы', rows: review, stats: null }]
-        : scope === 'year'
-          ? [
-              ...report.months,
-              { name: 'Начаты в ' + report.year + ' · без окончания', rows: waiting, stats: null },
-              { name: 'Без дат · все годы', rows: unknown, stats: null },
-              { name: 'На проверке · ' + report.year, rows: review.filter(inYear), stats: null },
-              {
-                name: 'На проверке · без дат',
-                rows: review.filter((r) => !r.D && !r.E),
-                stats: null,
-              },
-            ]
-          : [
-              month,
-              {
-                name: 'На проверке',
-                rows: review.filter((r) =>
-                  String(r.E || r.D || '').startsWith(
-                    report.year + '-' + String(month.month).padStart(2, '0'),
-                  ),
-                ),
-                stats: null,
-              },
-            ];
-  if (scope === 'year' || scope === 'month') {
-    const visibleIds = new Set(groups.flatMap((group) => group.rows.map((r) => r.id)));
-    const closed = scope === 'year' ? report.months.flatMap((m) => m.rows) : month.rows;
-    const deals = new Set(closed.map((r) => r.deal_url).filter(Boolean));
-    const related = [...report.undated, ...pendingOpen].filter(
-      (r) => !visibleIds.has(r.id) && deals.has(r.deal_url),
-    );
-    if (related.length) {
-      groups.push({ name: 'Связанные работы без окончания', rows: related, stats: null });
-      related.forEach((r) => visibleIds.add(r.id));
-    }
-    if (search) {
-      const outside = [
-        ...report.months.flatMap((m) => m.rows),
-        ...report.undated,
-        ...review,
-        ...(report.history ?? []),
-      ];
-      groups.push({
-        name: 'Другие периоды · учёт по дате окончания',
-        rows: outside.filter((r) => !visibleIds.has(r.id)),
-        stats: null,
-      });
-    }
-  }
+    : scope === 'review'
+      ? review.every((r) => r.reason)
+        ? reviewGroups.filter((g) => !queue || !reasons[queue] || g.key === queue)
+        : [{ name: 'На проверке · все годы', rows: review, stats: null }]
+    : periodGroups;
   const filtered = groups
     .map((group) => ({
       ...group,
@@ -814,7 +825,9 @@ function Projects({
   return (
     <section className={s.panel}>
       <div className={s.head}>
-        <h2>{globalSearch ? 'Поиск по всем годам' : 'Реестр проектов'}</h2>
+        <h2>{globalSearch ? 'Поиск по всем годам' : scope === 'incoming' ? 'Поступления CRM'
+          : scope === 'month' ? month.name + ' · ' + report.year
+          : scope === 'year' ? 'Реестр за ' + report.year + ' год' : 'Реестр проектов'}</h2>
         {target && <TrashDialog row={target} close={() => { setTarget(null); reload(); }}
           done={(message) => { setTarget(null); setSaved(message); reload(); }} />}
         <button
@@ -867,6 +880,9 @@ function Projects({
         <nav className={s.lists} aria-label="Разбор проектов">
           {[
             ['year', 'Реестр за год'],
+            ['incoming', 'Поступления CRM · ' + incoming.length],
+            ['waiting', 'Без окончания за все годы · ' + openRows.length],
+            ['undated', 'Без дат · ' + noDates.length],
             ['permit', 'Пермит · ' + new Set(permit.map((r) => String(r.A).split('_')[0])).size],
             ['review', 'На проверке · ' + review.length],
             ...(report.can_manage ? [['trash', 'Корзина · ' + (report.trash?.length ?? 0)]] : []),
@@ -876,6 +892,8 @@ function Projects({
               const next = new URLSearchParams(params);
               next.set('month', key);
               next.delete('reason');
+              next.delete('origin');
+              next.delete('subset');
               next.delete('q');
               setQuery('');
               setDifferences(false);
@@ -891,7 +909,41 @@ function Projects({
           например #4711. Поиск включает связанные работы и все причины проверки.
         </p>
       )}
+      {periodView && (
+        <>
+          <div className={s.lists} role="group" aria-label="Строки периода">
+            {[
+              ['all', 'Все за период'],
+              ['closed', 'В реестре с окончанием · ' + closed.flatMap((m) => m.rows).length],
+              ['open', 'Без окончания за период · ' + openPeriod.length],
+              ['pending', 'На проверке за период · ' + periodReview.length],
+            ].map(([key, name]) => (
+              <button key={key} aria-pressed={selected === key} onClick={() => setFilter('subset', key)}>
+                {name}
+              </button>
+            ))}
+          </div>
+          <p className={s.searchInfo}>
+            Завершённые работы показаны по дате окончания, остальные — по дате начала.
+            Для итогов нужны окончание и подтверждение. Строки без обеих дат собраны в «Без дат».
+          </p>
+        </>
+      )}
+      {scope === 'incoming' && (
+        <p className={s.searchInfo}>
+          Работы, поступившие из CRM после импорта таблицы, за все годы. Время первого поступления
+          указано по Флориде. Изменения в CRM не меняют порядок поступления.
+        </p>
+      )}
       {scope === 'review' && report.crm && (
+        <div className={s.lists}>
+        <label className={s.filter}>Источник
+          <select value={origin} onChange={(e) => setFilter('origin', e.target.value)}>
+            <option value="">Все источники</option>
+            <option value="crm">Поступления CRM ({review.filter((r) => r.origin_queue === 'crm').length})</option>
+            <option value="import">Исходная таблица ({review.filter((r) => r.origin_queue === 'import').length})</option>
+          </select>
+        </label>
         <label className={s.filter}>Причина
           <select value={queue} onChange={(e) => {
             const next = new URLSearchParams(params);
@@ -899,10 +951,11 @@ function Projects({
             else next.delete('reason');
             navigate(next);
           }}>
-            <option value="">Все причины ({review.length})</option>
+            <option value="">Все причины ({review.filter((r) => !origin || r.origin_queue === origin).length})</option>
             {reviewGroups.map((g) => <option key={g.key} value={g.key}>{g.name} ({g.rows.length})</option>)}
           </select>
         </label>
+        </div>
       )}
       {scope === 'trash' && <p className={s.notice}>
         Удалённые строки не входят в итоги. При восстановлении сохраняются правки и актуальные данные CRM.
@@ -977,14 +1030,8 @@ function Projects({
         )}{' '}
         В допработах без сделки и месячной строке «Прочее» все исходные поля вводятся вручную.
       </p>
-      {search && (scope === 'year' || scope === 'month') && (
-        <p>Поиск по всем годам. Совпадения за пределами выбранного периода показаны в конце списка.</p>
-      )}
-      {scope === 'year' && (
-        <p className={s.notice}>
-          В основном реестре без окончания с началом в {report.year} г. — {waiting.length}. Без обеих дат
-          за все годы — {unknown.length}. Эти строки не входят в итоги.
-        </p>
+      {search && periodView && (
+        <p>Поиск в выбранном списке. Чтобы проверить другие периоды и строки без дат, нажмите «Искать за все годы».</p>
       )}
       {review.length > 0 && (
         <p>
@@ -1056,6 +1103,16 @@ function Projects({
                               {r.C}
                             </span>
                           )}
+                          {!r.deleted_at && !r.other && (
+                            <small className={s.stage}>
+                              {r.pending || isReview(r) ? 'На проверке' : 'В реестре'}
+                              {!r.E && r.D ? ' · без окончания' : ''}
+                              {!periodView && <> · {workPeriod(r)}</>}
+                            </small>
+                          )}
+                          {typeof r.received_at === 'string' && (
+                            <small className={s.stage}>Поступило · {receiptDate.format(new Date(r.received_at))}</small>
+                          )}
                           {!!r.income_marker && (
                             <small className={s.stage}>Служебный $1 из таблицы исключён</small>
                           )}
@@ -1064,9 +1121,6 @@ function Projects({
                           )}
                           {!!r.concrete && !report.withConcrete && (
                             <small className={s.reason}>Бетон · вне итогов</small>
-                          )}
-                          {scope === 'permit' && !r.pending && (
-                            <small className={s.stage}>{r.E ? 'В реестре · есть окончание' : 'В реестре · без окончания'}</small>
                           )}
                           {!!r.pipeline && (
                             <small className={s.stage}>{[r.pipeline, r.stage].filter(Boolean).join(' · ')}</small>
@@ -1297,13 +1351,15 @@ export function Installation() {
   const month = report.months[Number(params.get('month')) - 1] ?? report.months[report.month - 1];
   const period = params.get('month');
   const scope =
-    view === 'projects' && (!period || ['year', 'waiting', 'review', 'permit', 'repeated', 'trash', 'search'].includes(period))
+    view === 'projects' && (!period || ['year', 'waiting', 'review', 'permit', 'repeated', 'trash', 'search', 'incoming', 'undated'].includes(period))
       ? period || 'year'
       : 'month';
   const choose = (m: number | string, y = report.year) => {
     const next = new URLSearchParams(params);
     next.set('year', String(y));
     next.delete('reason');
+    next.delete('origin');
+    next.delete('subset');
     if (scope === 'search' && m !== 'search') next.delete('q');
     next.set('month', String(m));
     setParams(next);
@@ -1343,7 +1399,7 @@ export function Installation() {
         <select
           aria-label="Год"
           value={report.year}
-          disabled={['waiting', 'review', 'permit', 'repeated', 'trash', 'search'].includes(scope)}
+          disabled={['waiting', 'review', 'permit', 'repeated', 'trash', 'search', 'incoming', 'undated'].includes(scope)}
           onChange={(e) => choose(scope === 'year' ? scope : month.month, Number(e.target.value))}
         >
           {report.years.map((y) => (
@@ -1359,6 +1415,8 @@ export function Installation() {
           {view === 'projects' && (
             <>
               <option value="year">Весь год</option>
+              {report.crm && <option value="incoming">Поступления CRM</option>}
+              <option value="undated">Без дат · все годы</option>
               <option value="search">Поиск по всем годам</option>
               <option value="waiting">
                 Без окончания · все годы (

@@ -354,9 +354,12 @@ def get_report(
         """)
             ).mappings()
         ]
+    imported = {str(item["A"]) for item in raw.get("feed", []) if item.get("A") is not None}
     result = report(rows, year, plans or [None] * 12)
     for group in [review, history, result["undated"], *(m["rows"] for m in result["months"])]:
         for row in group:
+            if crm_at and row["id"].startswith("id:"):
+                row["origin_queue"] = "import" if row["id"][3:] in imported else "crm"
             if row["id"] in repeated:
                 row["repeat_key"], row["repeat_kind"] = repeated[row["id"]]
             annotate(row, routes)

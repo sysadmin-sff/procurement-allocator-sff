@@ -108,6 +108,7 @@ def test_one_lead_updates_both_and_preserves_other_rows():
         assert apply(db, {55: lead}, {55}, False, cfg) == (0, 1)
         archived = snapshot(db)[2]["id:55_motorized"]
         assert archived["pending"] and archived["deleted_at"] and archived["L"] == 210
+        assert archived["received_at"] == motor["received_at"]
         assert not db.scalar(
             text("SELECT active FROM installation_rows WHERE id='id:55_motorized'")
         )

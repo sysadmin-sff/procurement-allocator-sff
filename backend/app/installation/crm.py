@@ -218,6 +218,7 @@ def pull(db):
 def changes(existing, raw, leads, fresh, keys):
     """Never overwrite edits, legacy rows, or invent an identity from a project number."""
     archive = {str(r["A"]): r for r in raw["feed"]}
+    received_at = datetime.now(timezone.utc).isoformat()
     for key in sorted(keys | fresh.keys()):
         identity = "id:" + key
         prior = existing.get(identity)
@@ -238,6 +239,8 @@ def changes(existing, raw, leads, fresh, keys):
         source = dict(prior or {})
         if prior is None:
             source["pending"] = True
+            if key not in archive:
+                source["received_at"] = received_at
             if key.endswith("_beton"):
                 source["F"] = "Бетон"
         if motor and lead and not current:

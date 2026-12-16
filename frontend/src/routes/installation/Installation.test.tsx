@@ -192,6 +192,7 @@ it('edits all source cells of a closed month directly and keeps derived fields c
   expect(screen.getByLabelText('Проект · Прочее ноябрь')).toHaveValue(other.C);
   expect(screen.getByLabelText('Окончание · Прочее ноябрь')).toHaveValue(other.E);
   expect(screen.getByLabelText('Тип · Прочее ноябрь')).toHaveValue('Прочее');
+  expect(screen.getByLabelText('Тип · Прочее ноябрь')).toHaveDisplayValue('Прочие расходы отдела');
   expect(income.closest('tr')!.querySelectorAll('[data-field]')).toHaveLength(19);
   expect(screen.queryByLabelText('Прибыль · Прочее ноябрь')).toBeNull();
   income.focus();
@@ -308,4 +309,16 @@ it('labels monthly overhead as a share of period revenue without a project margi
   expect(screen.getByText('2.67%')).toBeInTheDocument();
   expect(screen.getByText('Влияние на прибыль').closest('td')).not.toHaveTextContent('Маржа');
   expect(screen.queryByText('Прочее')).toBeNull();
+});
+
+it('distinguishes miscellaneous work and monthly overhead in both dashboard tables', async () => {
+  const types = {
+    Прочее: { count: 1, rows: 1, L: 2023 },
+    'Прочие расходы отдела': { overhead: true, rows: 1, AG: 2734.66 },
+  };
+  open('/installation?month=11', {
+    ...sample, months: sample.months.map((m) => ({ ...m, types })),
+  });
+  expect(await screen.findAllByText('Прочие типы работ', { selector: 'th' })).toHaveLength(2);
+  expect(screen.getAllByText('Прочие расходы отдела', { selector: 'th' })).toHaveLength(2);
 });

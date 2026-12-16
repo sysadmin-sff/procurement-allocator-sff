@@ -738,3 +738,12 @@ def test_only_confirmed_imported_dollar_markers_are_excluded():
         assert project(dict(record, source={"C": "Прочее", "L": 10}))["L"] == 10
         for other in ("other:2026-10", "id:2", "manual:7"):
             assert project(dict(record, id=other))["L"] == 1
+
+
+def test_other_labels_in_export_preserve_source():
+    from app.installation.export import values
+
+    project = {"F": "Прочее", "other": False}
+    assert values(project, ["F"]) == ["Прочие типы работ"]
+    assert values(dict(project, other=True), ["F"]) == ["Прочие расходы отдела"]
+    assert project["F"] == "Прочее"

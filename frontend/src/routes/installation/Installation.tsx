@@ -82,6 +82,11 @@ const cash = new Intl.NumberFormat('en-US', {
   minimumFractionDigits: 0,
   maximumFractionDigits: 2,
 });
+function workLabel(type: string, overhead = false) {
+  if (type !== 'Прочее') return type;
+  return overhead ? 'Прочие расходы отдела' : 'Прочие типы работ';
+}
+
 function fmt(key: string, value: Values[string]) {
   if (value == null || value === '') return '—';
   if (typeof value === 'string')
@@ -238,7 +243,7 @@ function SheetDashboard({
       ...Object.fromEntries(names.map((name, i) => [counts[i], m.types[name]?.count ?? 0])),
     },
   }));
-  const chartLabels = { ...labels, ...Object.fromEntries(names.map((name, i) => [counts[i], name])) };
+  const chartLabels = { ...labels, ...Object.fromEntries(names.map((name, i) => [counts[i], workLabel(name)])) };
   const chart = (title: string, keys: string[]) => (
     <Chart
       key={title}
@@ -274,7 +279,7 @@ function SheetDashboard({
               <tbody>
                 {rows.map(([type, v], i) => (
                   <tr key={type}>
-                    <th>{i ? type : fmt('plan', v.plan)}</th>
+                    <th>{i ? workLabel(type) : fmt('plan', v.plan)}</th>
                     <td>
                       {fmt('L', v.L)}
                       <small>
@@ -308,7 +313,7 @@ function SheetDashboard({
                 {rows.map(([type, v]) => (
                   <tr key={type}>
                     <th>
-                      {type}
+                      {workLabel(type)}
                       {!!v.overhead && <small>от выручки периода</small>}
                     </th>
                     {[
@@ -368,7 +373,7 @@ function Summary({ month }: { month: Month }) {
             {[...Object.entries(month.types), ['Всего', month.stats] as [string, Values]].map(
               ([name, stats]) => (
                 <tr key={name} className={name === 'Всего' ? s.total : undefined}>
-                  <th>{name}</th>
+                  <th>{workLabel(name)}</th>
                   {keys.map((k) => (
                     <td key={k}>{fmt(k, stats[k])}</td>
                   ))}
@@ -478,7 +483,7 @@ function EditableCell({ row, field, save }: { row: Row; field: string; save: Sav
           <option value="">—</option>
           {raw && !options.includes(raw) && <option>{raw}</option>}
           {options.map((t) => (
-            <option key={t}>{t}</option>
+            <option key={t} value={t}>{workLabel(t, !!row.other)}</option>
           ))}
         </select>
       ) : dateField ? (
@@ -696,6 +701,7 @@ function Projects({
             r.stage,
             r.A,
             r.F,
+            workLabel(String(r.F ?? ''), !!r.other),
             String(r.deal_url ?? '')
               .split('/')
               .pop(),
@@ -839,7 +845,7 @@ function Projects({
         ) : (
           'остальные поля из книги.'
         )}{' '}
-        В допработах без сделки и строке «Прочее» все исходные поля вводятся вручную.
+        В допработах без сделки и месячной строке «Прочее» все исходные поля вводятся вручную.
       </p>
       {search && (scope === 'year' || scope === 'month') && (
         <p>Поиск по всем годам. Совпадения за пределами выбранного периода показаны в конце списка.</p>
@@ -942,7 +948,7 @@ function Projects({
                                 <div>Окончание и выручка совпадают</div>
                               )}
                               <div>{gaps(m) ? 'Не заполнено · ' + gaps(m) : 'Выручка, материалы и монтаж внесены'}</div>
-                              <b>{m.C} · {m.F || 'Без типа'}</b>
+                              <b>{m.C} · {workLabel(String(m.F || 'Без типа'))}</b>
                               <div>Начало {fmt('D', m.D)}</div>
                               <div>Окончание {fmt('E', m.E)}</div>
                               <div>Выручка {fmt('L', m.L)}</div>
@@ -1001,7 +1007,7 @@ function Projects({
                               ? 'amoCRM · ' + (r.id.endsWith('_motorized')
                                   ? k === 'Z' ? 'Motorized · Цена закупки $' : 'Motorized · Цена монтажа $'
                                   : costSources[k])
-                              : String(r[k] ?? '')
+                              : k === 'F' ? workLabel(String(r.F ?? ''), !!r.other) : String(r[k] ?? '')
                           }
                           className={
                             k === 'E' && !r.E
@@ -1028,7 +1034,7 @@ function Projects({
                           ) : k === 'E' && !r.E ? (
                             r.won || r.lost || r.unavailable ? 'Нет даты' : 'В работе'
                           ) : (
-                            fmt(k, r[k])
+                            k === 'F' ? workLabel(fmt(k, r[k]), !!r.other) : fmt(k, r[k])
                           )}
                         </td>
                       ),
@@ -1420,8 +1426,8 @@ export function Installation() {
         </>
       )}
       <p>
-        По дате окончания проекта · USD. Месячная строка «Прочее» входит в расходы отдела.
-        Их доля считается от выручки периода. Проекты типа «Прочее» показаны отдельно.
+        По дате окончания проекта · USD. Проекты без указанного типа показаны в группе «Без типа».
+        «Прочие расходы отдела» — строка «Прочее» за месяц. Доля расходов считается от выручки периода.
         Комиссия показана отдельно от затрат.
       </p>
     </div>

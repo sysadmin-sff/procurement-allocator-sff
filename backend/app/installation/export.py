@@ -7,7 +7,7 @@ from sqlalchemy import text
 
 from app.core.workbook import build, serialize, sheet
 from app.installation.report import MONEY as COST_KEYS
-from app.installation.report import order_projects, order_review, project, total
+from app.installation.report import OVERHEAD, order_projects, order_review, project, total
 from app.installation.snapshot import SOURCE
 
 HEADERS = dict(
@@ -39,6 +39,8 @@ def values(row, keys):
     result = []
     for key in keys:
         value = row.get(key)
+        if key == "F" and value == "Прочее" and "other" in row:
+            value = OVERHEAD if row["other"] else "Прочие типы работ"
         if key in ("D", "E") and isinstance(value, str):
             try:
                 value = date.fromisoformat(value)

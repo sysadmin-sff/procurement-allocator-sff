@@ -67,8 +67,18 @@ def test_other_departments_cannot_open_procurement(role, make_user, make_session
     assert client.post("/categories", json={}).status_code == 403
 
 
-def test_accountant_modules_and_hidden_admin(make_user, make_session, monkeypatch):
-    monkeypatch.setattr(app.state, "enabled_modules", list(MODULE_ROLES))
+@pytest.fixture
+def all_modules():
+    # Keep Starlette State intact across tests, including on newer pytest versions.
+    previous = app.state.enabled_modules[:]
+    app.state.enabled_modules[:] = MODULE_ROLES
+    try:
+        yield
+    finally:
+        app.state.enabled_modules[:] = previous
+
+
+def test_accountant_modules_and_hidden_admin(make_user, make_session, monkeypatch, all_modules):
     monkeypatch.delenv("INSTALLATION_PUBLISHED", raising=False)
     monkeypatch.delenv("GANTT_PUBLISHED", raising=False)
     client = client_for(make_session(make_user(role="accountant")))

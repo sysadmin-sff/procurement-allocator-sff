@@ -130,8 +130,9 @@ def save(db, records, year, plans, raw):
         INSERT INTO installation_rows(id,source) VALUES (:id,CAST(:source AS jsonb))
         ON CONFLICT(id) DO UPDATE SET source=excluded.source,active=true,
           version=installation_rows.version+1
-        WHERE installation_rows.source IS DISTINCT FROM excluded.source
-           OR NOT installation_rows.active
+        WHERE NOT (installation_rows.source ? 'deleted_at')
+          AND (installation_rows.source IS DISTINCT FROM excluded.source
+               OR NOT installation_rows.active)
     """),
         [{"id": i, "source": json.dumps(r)} for i, r in records.items()],
     )

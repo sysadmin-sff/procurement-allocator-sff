@@ -98,3 +98,16 @@ def test_one_lead_updates_both_and_preserves_other_rows():
         assert apply(db, {55: lead}, {55, 56}, True, cfg) == (0, 2)
         assert snapshot(db)[2]["id:56"]["unavailable"]
         assert "motor_disabled" not in snapshot(db)[2]["id:55_motorized"]
+
+        db.execute(
+            text("""UPDATE installation_rows SET active=false,
+            source=source || jsonb_build_object('deleted_at',now())
+            WHERE id='id:55_motorized'""")
+        )
+        lead["custom_fields_values"][1]["values"][0]["value"] = "210"
+        assert apply(db, {55: lead}, {55}, False, cfg) == (0, 1)
+        archived = snapshot(db)[2]["id:55_motorized"]
+        assert archived["pending"] and archived["deleted_at"] and archived["L"] == 210
+        assert not db.scalar(
+            text("SELECT active FROM installation_rows WHERE id='id:55_motorized'")
+        )

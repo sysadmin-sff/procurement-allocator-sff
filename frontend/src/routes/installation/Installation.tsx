@@ -23,6 +23,8 @@ type Report = {
   withConcrete?: boolean;
   undated: Row[];
   history?: Row[];
+  can_manage?: boolean;
+  trash?: Row[];
   comparisons?: Record<string, Values[]>;
   review?: (Row | ReviewRow)[];
 };
@@ -515,6 +517,7 @@ function isReview(row: Row | ReviewRow): row is ReviewRow {
 function editable(row: Row | ReviewRow, key: string): row is Row {
   return (
     !isReview(row) &&
+    !row.deleted_at &&
     !(key === 'F' && row.id.endsWith('_motorized')) &&
     !row['origin_' + key] &&
     (manual.includes(key) || ((!!row.other || !!row.manual) && !calculated.includes(key)))
@@ -545,6 +548,68 @@ function projectLists(report: Report) {
     Number(b.repeat_kind === 'same') - Number(a.repeat_kind === 'same') ||
     String(a.repeat_key).localeCompare(String(b.repeat_key), 'ru', { numeric: true }));
   return { permit, repeated };
+}
+
+function TrashDialog({ row, close, done }: {
+  row: Row;
+  close: () => void;
+  done: (message: string) => void;
+}) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const restore = !!row.deleted_at;
+  const action = restore ? 'Восстановить' : 'Удалить';
+  useEffect(() => {
+    const node = dialog.current!;
+    node.showModal();
+    node.querySelector('button')?.focus();
+    return () => node.close();
+  }, []);
+  async function submit() {
+    if (busy || error) return;
+    setBusy(true);
+    try {
+      await http.post('/installation/projects/' + encodeURIComponent(row.id) +
+        (restore ? '/restore' : '/trash'), { version: row.version, confirmed: true });
+      done(restore ? 'Строка восстановлена' : 'Строка перенесена в корзину');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Обновите список и проверьте строку.');
+      setBusy(false);
+    }
+  }
+  return (
+    <dialog ref={dialog} className={s.trashDialog} data-editing="true"
+      aria-labelledby="trash-title" onCancel={(event) => {
+        event.preventDefault();
+        if (!busy) close();
+      }}>
+      <h2 id="trash-title">{action} строку?</h2>
+      <h3>{row.C}</h3>
+      <p>{workLabel(String(row.F || 'Без типа'))} · {row.A ? 'ID ' + row.A : row.id}</p>
+      <p>Окончание · {fmt('E', row.E)}</p>
+      <dl>
+        <div><dt>Выручка</dt><dd>{fmt('L', row.L)}</dd></div>
+        <div><dt>Затраты</dt><dd>{fmt('AG', row.AG)}</dd></div>
+        <div><dt>Прибыль</dt><dd>{fmt('AI', row.AI)}</dd></div>
+      </dl>
+      <p className={s.notice}>
+        {row.motor_disabled ? 'Статус Motorized скрывает работу. Она останется вне итогов.'
+          : row.pending ? 'Строка на проверке. Итоги не изменятся.'
+          : !row.E ? 'Нет даты окончания. Итоги не изменятся.'
+          : (restore ? 'Суммы снова войдут в отчёт' : 'Суммы будут исключены из отчёта') +
+            (row.concrete ? ' с бетоном.' : '.')}
+      </p>
+      <p>Действие касается только этой строки аналитики. CRM, Гант и связанные работы не изменятся.
+        {!restore && ' Строку можно восстановить из корзины.'}</p>
+      {error && <p role="alert">{error}</p>}
+      <footer>
+        <button disabled={busy} onClick={close}>{error ? 'Закрыть' : 'Отмена'}</button>
+        <button className={restore ? s.primary : s.danger} disabled={busy || !!error}
+          onClick={submit}>{busy ? 'Сохранение…' : restore ? 'Восстановить строку' : 'Переместить в корзину'}</button>
+      </footer>
+    </dialog>
+  );
 }
 
 function Projects({
@@ -582,6 +647,7 @@ function Projects({
   const [query, setQuery] = useState(params.get('q') ?? '');
   const [differences, setDifferences] = useState(false);
   const [saved, setSaved] = useState('');
+  const [target, setTarget] = useState<Row | null>(null);
   // Serialize edits per project so fast Tab navigation never reuses a consumed version.
   const writes = useRef(new Map<string, Promise<number>>());
   const save: SaveCell = async (row, field, value) => {
@@ -624,7 +690,9 @@ function Projects({
   }));
   const pendingOpen = review.filter((r) => !r.E);
   const groups: Group[] =
-    scope === 'permit'
+    scope === 'trash'
+      ? [{ name: 'Корзина · все годы', rows: report.trash ?? [], stats: null }]
+      : scope === 'permit'
       ? [{ name: 'Пермит · активные сделки', rows: permit, stats: null }]
       : scope === 'repeated'
       ? [{ name: 'Совпадения внутри реестра', rows: repeated, stats: null }]
@@ -716,6 +784,8 @@ function Projects({
     <section className={s.panel}>
       <div className={s.head}>
         <h2>Реестр проектов</h2>
+        {target && <TrashDialog row={target} close={() => { setTarget(null); reload(); }}
+          done={(message) => { setTarget(null); setSaved(message); reload(); }} />}
         <button
           className={s.primary}
           disabled={adding}
@@ -750,6 +820,7 @@ function Projects({
             ['year', 'Реестр за год'],
             ['permit', 'Пермит · ' + new Set(permit.map((r) => String(r.A).split('_')[0])).size],
             ['review', 'На проверке · ' + review.length],
+            ...(report.can_manage ? [['trash', 'Корзина · ' + (report.trash?.length ?? 0)]] : []),
             ['repeated', 'Повтор номера в реестре · ' + new Set(repeated.map((r) => r.repeat_key)).size],
           ].map(([key, label]) => (
             <button key={key} aria-pressed={scope === key} onClick={() => {
@@ -777,6 +848,9 @@ function Projects({
           </select>
         </label>
       )}
+      {scope === 'trash' && <p className={s.notice}>
+        Удалённые строки не входят в итоги. При восстановлении сохраняются правки и актуальные данные CRM.
+      </p>}
       {scope === 'permit' && <p className={s.notice}>Активные сделки в воронке «Пермит» за все годы. Бетон и Motorized показаны отдельными строками. Этап указан под номером сделки.</p>}
       {scope === 'repeated' && <p className={s.notice}>Строки основного реестра с одинаковыми номерами за все годы. Сначала проверьте совпадения по дате окончания и выручке. У одного номера могут быть разные работы.</p>}
       {adding && (
@@ -892,7 +966,22 @@ function Projects({
                     {Object.keys(columns).map((k) =>
                       k === 'C' ? (
                         <th key={k}>
-                          {isReview(r) ? (
+                          {!isReview(r) && !r.other && report.can_manage && (
+                            <button type="button" className={r.deleted_at ? s.restore : s.remove}
+                              aria-label={(r.deleted_at ? 'Восстановить ' : 'Удалить ') + r.C}
+                              title={r.deleted_at ? 'Восстановить строку' : 'Удалить строку из аналитики'}
+                              onClick={() => setTarget(r)}>
+                              {r.deleted_at ? 'Восстановить' : (
+                                <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24"
+                                  fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round">
+                                  <path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7" />
+                                </svg>
+                              )}
+                            </button>
+                          )}
+                          {r.deleted_at ? (
+                            <span>{r.C}<small className={s.stage}>Удалено · {new Date(String(r.deleted_at)).toLocaleDateString('ru-RU')}</small></span>
+                          ) : isReview(r) ? (
                             <span className={s.reviewLabel}>{r.C || 'Без номера'} · Только архив</span>
                           ) : r.other || r.manual ? (
                             <EditableCell row={r} field={k} save={save} />
@@ -936,7 +1025,7 @@ function Projects({
                           {!isReview(r) && !r.manual && (r.C.includes('без номера') || !!r.unavailable) && (
                             <small> · ID {String(r.A).split('_')[0]}</small>
                           )}
-                          {!isReview(r) && r.pending && (
+                          {!isReview(r) && !r.deleted_at && r.pending && (
                             <small className={s.reason}>
                               {reasons[String(r.reason)] || 'Ожидает подтверждения'}
                             </small>
@@ -961,6 +1050,7 @@ function Projects({
                             </details>
                           ))}
                           {!isReview(r) &&
+                            !r.deleted_at &&
                             r.pending &&
                             r.E &&
                             !r.lost &&
@@ -1147,7 +1237,7 @@ export function Installation() {
   const month = report.months[Number(params.get('month')) - 1] ?? report.months[report.month - 1];
   const period = params.get('month');
   const scope =
-    view === 'projects' && (!period || ['year', 'waiting', 'review', 'permit', 'repeated'].includes(period))
+    view === 'projects' && (!period || ['year', 'waiting', 'review', 'permit', 'repeated', 'trash'].includes(period))
       ? period || 'year'
       : 'month';
   const choose = (m: number | string, y = report.year) => {
@@ -1192,7 +1282,7 @@ export function Installation() {
         <select
           aria-label="Год"
           value={report.year}
-          disabled={['waiting', 'review', 'permit', 'repeated'].includes(scope)}
+          disabled={['waiting', 'review', 'permit', 'repeated', 'trash'].includes(scope)}
           onChange={(e) => choose(scope === 'year' ? scope : month.month, Number(e.target.value))}
         >
           {report.years.map((y) => (
@@ -1214,6 +1304,7 @@ export function Installation() {
               </option>
               {report.crm && <option value="permit">Пермит · активные сделки</option>}
               {report.crm && <option value="repeated">Повтор номера в реестре</option>}
+              {report.can_manage && <option value="trash">Корзина ({report.trash?.length ?? 0})</option>}
               <option value="review">На проверке · все годы ({report.review?.length ?? 0})</option>
             </>
           )}

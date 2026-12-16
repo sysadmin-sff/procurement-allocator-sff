@@ -172,7 +172,8 @@ def pull(db):
     keys.update(
         db.scalars(
             text(
-                "SELECT source->>'A' FROM installation_rows WHERE active "
+                "SELECT source->>'A' FROM installation_rows "
+                "WHERE (active OR source ? 'deleted_at') "
                 "AND source->>'A' ~ :pattern"
             ),
             {"pattern": f"^{ROW_KEY}$"},
@@ -303,7 +304,12 @@ def sync(db, apply):
     if latest.raw_rows != raw:
         raise RuntimeError("Snapshot changed while reading CRM")
     existing = dict(
-        db.execute(text("SELECT id,source FROM installation_rows WHERE active FOR UPDATE")).all()
+        db.execute(
+            text(
+                "SELECT id,source FROM installation_rows "
+                "WHERE active OR source ? 'deleted_at' FOR UPDATE"
+            )
+        ).all()
     )
     updates = list(changes(existing, raw, leads, fresh, keys))
     print(
@@ -340,7 +346,8 @@ def save_updates(db, updates, started, links, year, crm_routes):
             text("""
           INSERT INTO installation_rows(id,source) VALUES (:id,CAST(:source AS jsonb))
           ON CONFLICT(id) DO UPDATE SET source=excluded.source,version=installation_rows.version+1
-          WHERE installation_rows.active
+          WHERE installation_rows.active OR (installation_rows.source ? 'deleted_at'
+            AND excluded.source->>'deleted_at' = installation_rows.source->>'deleted_at')
         """),
             updates,
         )

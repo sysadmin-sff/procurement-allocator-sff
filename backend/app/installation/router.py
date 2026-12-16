@@ -2,6 +2,7 @@ import json
 import re
 from datetime import date, datetime, timedelta
 from decimal import Decimal, InvalidOperation
+from typing import Literal
 from uuid import uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
@@ -9,7 +10,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
-from app.auth.dependencies import require_module
+from app.auth.dependencies import get_current_user, require_module, require_role
 from app.core.database import get_db
 from app.gantt.config import LEAD_URL_TEMPLATE
 from app.installation.export import export_all
@@ -27,6 +28,7 @@ from app.installation.report import (
 )
 from app.installation.review import annotate, classify, number, registry, related_index
 from app.installation.snapshot import SOURCE
+from app.models import User
 
 router = APIRouter(prefix="/installation", dependencies=[Depends(require_module("installation"))])
 
@@ -195,6 +197,43 @@ def include(key: str, body: Include, db: Session = Depends(get_db)):
     return {"included": True}
 
 
+class TrashAction(BaseModel):
+    version: int = Field(gt=0, strict=True)
+    confirmed: bool = Field(strict=True)
+
+
+@router.post("/projects/{key}/{action}", dependencies=[Depends(require_role("superadmin"))])
+def change_trash(
+    key: str, action: Literal["trash", "restore"], body: TrashAction, db: Session = Depends(get_db)
+):
+    if not body.confirmed or not key.startswith(("id:", "legacy:", "manual:")):
+        raise HTTPException(422, "Подтвердите действие для строки проекта")
+    db.execute(text("SELECT pg_advisory_xact_lock(15672026)"))
+    restore = action == "restore"
+    version = db.scalar(
+        text("""
+        UPDATE installation_rows SET active=:restore, version=version+1,
+          source=CASE WHEN :restore THEN source-'deleted_at'
+                  ELSE source || jsonb_build_object('deleted_at', now()) END
+        WHERE id=:id AND version=:v AND active <> :restore
+          AND (source ? 'deleted_at') = :restore
+          AND (:restore OR NOT (source ? 'motor_disabled'))
+        RETURNING version
+    """),
+        dict(id=key, v=body.version, restore=restore),
+    )
+    if version is None:
+        raise HTTPException(409, "Строка изменилась. Обновите список и проверьте её ещё раз.")
+    db.execute(
+        text("""
+        UPDATE installation_snapshots SET raw_rows=raw_rows
+        WHERE year=(SELECT year FROM installation_snapshots ORDER BY imported_at DESC LIMIT 1)
+    """)
+    )
+    db.commit()
+    return {"version": version}
+
+
 def attach_link(row, links):
     if row.get("other") or row.get("manual") or row.get("unavailable"):
         return
@@ -217,6 +256,7 @@ def get_report(
     year: int | None = Query(None, ge=2000, le=2100),
     db: Session = Depends(get_db),
     include_history: bool = False,
+    user: User = Depends(get_current_user),
 ):
     now = datetime.now(ZONE)
     year = year or now.year
@@ -301,6 +341,19 @@ def get_report(
             else:
                 current.append(record)
         rows = current
+    trash = []
+    can_manage = getattr(user, "effective_role", None) == "superadmin"
+    if include_history and can_manage:
+        trash = [
+            project(row)
+            for row in db.execute(
+                text("""
+            SELECT id,source,edits,version FROM installation_rows
+            WHERE NOT active AND source ? 'deleted_at'
+            ORDER BY source->>'deleted_at' DESC, id
+        """)
+            ).mappings()
+        ]
     result = report(rows, year, plans or [None] * 12)
     for group in [review, history, result["undated"], *(m["rows"] for m in result["months"])]:
         for row in group:
@@ -310,6 +363,8 @@ def get_report(
             attach_link(row, raw.get("legacy_links", {}))
     return dict(
         history=order_review(history),
+        trash=trash,
+        can_manage=can_manage,
         comparisons=comparisons,
         review=review,
         year=year,

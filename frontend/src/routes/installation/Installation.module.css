@@ -802,3 +802,41 @@
   white-space: normal;
   overflow-wrap: anywhere;
 }
+
+.page th .remove, .page th .restore {
+  float: right;
+  margin-left: 6px;
+  padding: 5px;
+  line-height: 1;
+  font-size: 12px;
+  border-color: transparent;
+}
+.page th .remove { color: #71818f; }
+.page th .remove:is(:hover, :focus-visible) { background: #fff0ef; color: #ae2e25; }
+.trashDialog {
+  width: min(460px, 90vw);
+  border: 1px solid #dce5e9;
+  border-radius: 16px;
+  padding: 24px;
+  color: #1d3445;
+  overflow-wrap: anywhere;
+  box-shadow: 0 18px 60px #10263830;
+}
+.trashDialog::backdrop { background: #10263866; }
+.trashDialog h3 { margin: 18px 0 4px; }
+.trashDialog p { margin: 7px 0; line-height: 1.5; }
+.trashDialog dl {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 14px;
+  background: #f3f7fa;
+  border-radius: 8px;
+}
+.trashDialog dt { font-size: 12px; color: #546975; }
+.trashDialog dd { font-weight: 700; margin: 4px 0 0; }
+.trashDialog footer { display: flex; gap: 10px; justify-content: flex-end; margin-top: 20px; }
+.page .trashDialog .danger { color: white; background: #b13229; border-color: #b13229; }
+.page .trashDialog .danger:hover { background: #93281f; }
+.trashDialog button:disabled { opacity: .55; cursor: default; }

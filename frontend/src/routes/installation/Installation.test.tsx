@@ -322,3 +322,36 @@ it('distinguishes miscellaneous work and monthly overhead in both dashboard tabl
   expect(await screen.findAllByText('Прочие типы работ', { selector: 'th' })).toHaveLength(2);
   expect(screen.getAllByText('Прочие расходы отдела', { selector: 'th' })).toHaveLength(2);
 });
+
+it('moves only the selected row after explicit confirmation, or cancels without posting', async () => {
+  const post = vi.spyOn(http, 'post').mockResolvedValue({});
+  const proto = HTMLDialogElement.prototype;
+  const { showModal, close } = proto;
+  proto.showModal = function () {
+    this.setAttribute('open', '');
+  };
+  proto.close = function () { this.removeAttribute('open'); };
+  open('/installation/projects?month=11', { ...sample, crm: true, can_manage: true });
+  const remove = await screen.findByRole('button', { name: 'Удалить Test project' });
+  fireEvent.click(remove);
+  expect(screen.getByRole('dialog')).toBeInTheDocument();
+  expect(screen.getByText('Отмена')).toHaveFocus();
+  fireEvent.click(screen.getByText('Отмена'));
+  expect(post).not.toHaveBeenCalled();
+  fireEvent.click(remove);
+  vi.mocked(http.get).mockResolvedValue({
+    ...sample, crm: true, can_manage: true, trash: [{
+      id: 'id:4', C: 'Deleted', version: 5, deleted_at: '2026-12-16T12:00:00Z',
+    }],
+  });
+  fireEvent.click(screen.getByText('Переместить в корзину'));
+  await screen.findByText('Строка перенесена в корзину');
+  expect(post).toHaveBeenCalledWith('/installation/projects/id%3A4/trash', { version: 4, confirmed: true });
+  fireEvent.click(screen.getByText(/^Корзина · /));
+  fireEvent.click(await screen.findByRole('button', { name: 'Восстановить Deleted' }));
+  expect(screen.queryByLabelText('Монтаж · Deleted')).toBeNull();
+  fireEvent.click(screen.getByText('Восстановить строку'));
+  await screen.findByText('Строка восстановлена');
+  expect(post).toHaveBeenCalledWith('/installation/projects/id%3A4/restore', { version: 5, confirmed: true });
+  Object.assign(proto, { showModal, close });
+});

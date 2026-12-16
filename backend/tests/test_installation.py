@@ -747,3 +747,60 @@ def test_other_labels_in_export_preserve_source():
     assert values(project, ["F"]) == ["Прочие типы работ"]
     assert values(dict(project, other=True), ["F"]) == ["Прочие расходы отдела"]
     assert project["F"] == "Прочее"
+
+
+def test_trash_confirm_version_export_restore_and_permissions(monkeypatch):
+    from io import BytesIO
+    from types import SimpleNamespace
+
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+    from openpyxl import load_workbook
+
+    from app.auth.dependencies import get_current_user
+    from app.installation.router import router
+
+    app = FastAPI()
+    app.include_router(router)
+    actor = SimpleNamespace(effective_role="superadmin", is_active=True)
+    app.dependency_overrides[get_current_user] = lambda: actor
+    monkeypatch.setenv("INSTALLATION_PUBLISHED", "1")
+    with SessionLocal() as db, TestClient(app) as client:
+        try:
+            rows = {
+                "id:71": {"A": "71", "C": "71", "E": "2026-09-10", "L": 100},
+                "id:71_beton": {"A": "71_beton", "C": "71 бетон", "E": "2026-09-10", "L": 30},
+            }
+            raw = {"feed": [], "unlinked": [], "incomplete": []}
+            save(db, rows, 2026, [0] * 12, raw)
+            edit("id:71", Edit(version=1, changes={"Z": "12"}), db)
+            path = "/installation/projects/id:71/"
+            url = "/installation/report?year=2026&include_history=true"
+            body = {"version": 2, "confirmed": True}
+            actor.effective_role = "accountant"
+            assert client.post(path + "trash", json=body).status_code == 403
+            actor.effective_role = "superadmin"
+            assert client.post(path + "trash", json={"version": 2}).status_code == 422
+            assert client.post(path + "trash", json=dict(body, confirmed=False)).status_code == 422
+            assert (
+                client.post("/installation/projects/other:2026-09/trash", json=body).status_code
+                == 422
+            )
+            assert client.post(path + "trash", json=dict(body, version=1)).status_code == 409
+            assert client.post(path + "trash", json=body).json() == {"version": 3}
+            assert client.post(path + "trash", json=body).status_code == 409
+            save(db, rows, 2026, [0] * 12, raw)
+            report_data = client.get(url).json()
+            assert report_data["trash"][0]["AI"] == 88
+            assert report_data["annual"]["stats"]["count"] == 0
+            assert report_data["annual"]["concrete"]["L"] == 30
+            book = load_workbook(BytesIO(client.get("/installation/export.xlsx").content))
+            assert book["Архив"]["B2"].value == "71"
+            assert client.post(path + "restore", json=body).status_code == 409
+            assert client.post(path + "restore", json=dict(body, version=3)).status_code == 200
+            restored = client.get(url).json()
+            assert not restored["trash"] and restored["annual"]["stats"]["AI"] == 88
+        finally:
+            db.rollback()
+            db.execute(text("TRUNCATE installation_rows, installation_snapshots"))
+            db.commit()

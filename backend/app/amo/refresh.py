@@ -72,7 +72,11 @@ def snapshot(db):
         SELECT year,raw_rows FROM installation_snapshots ORDER BY imported_at DESC LIMIT 1
     """)
     ).one()
-    existing = dict(db.execute(text("SELECT id,source FROM installation_rows WHERE active")).all())
+    existing = dict(
+        db.execute(
+            text("SELECT id,source FROM installation_rows WHERE active OR source ? 'deleted_at'")
+        ).all()
+    )
     return year, raw, existing, known_keys(raw, existing)
 
 

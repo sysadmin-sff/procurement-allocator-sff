@@ -188,6 +188,14 @@ def attach_link(row, links):
         row["deal_url"] = LEAD_URL_TEMPLATE.format(lead_id=match[1])
 
 
+@router.get("/revision")
+def revision(db: Session = Depends(get_db)):
+    version = db.scalar(text(
+        "SELECT xmin::text FROM installation_snapshots ORDER BY imported_at DESC LIMIT 1"
+    ))
+    return {"revision": version}
+
+
 @router.get("/report")
 def get_report(
     year: int | None = Query(None, ge=2000, le=2100),

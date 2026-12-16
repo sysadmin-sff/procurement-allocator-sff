@@ -1,3 +1,4 @@
+import { useLiveRefresh } from '../../hooks/useLiveRefresh';
 import { Link } from 'react-router-dom';
 import { ganttApi } from '../../api/gantt';
 import { EmptyState } from '../../components/EmptyState';
@@ -11,6 +12,7 @@ import styles from './Gantt.module.css';
 export function GanttProblemsPage() {
   const request = useMeasurementsRequest('problems', () => ganttApi.problems());
   const data = request.data;
+  useLiveRefresh('gantt', request.reload);
 
   return (
     <div className={styles.page}>

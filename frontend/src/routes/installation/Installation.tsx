@@ -1,3 +1,4 @@
+import { useLiveRefresh } from '../../hooks/useLiveRefresh';
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { useParams, useSearchParams, Link } from 'react-router-dom';
 import { http } from '../../api/client';
@@ -973,6 +974,7 @@ export function Installation() {
     [revision, setRevision] = useState(0);
   const year = params.get('year');
   const reload = () => setRevision((r) => r + 1);
+  useLiveRefresh('installation', reload);
   useEffect(() => {
     let alive = true;
     setError('');

@@ -279,6 +279,12 @@ def sync(db, apply):
     if not apply:
         db.rollback()
         return
+    save_updates(db, updates, started, legacy_links(existing, leads), latest.year)
+    db.commit()
+    print("Synced", started.isoformat(), flush=True)
+
+
+def save_updates(db, updates, started, links, year):
     if updates:
         db.execute(
             text("""
@@ -295,13 +301,11 @@ def sync(db, apply):
     """),
         dict(
             meta=json.dumps(
-                {"crm_at": started.isoformat(), "legacy_links": legacy_links(existing, leads)}
+                {"crm_at": started.isoformat(), "legacy_links": links}
             ),
-            year=latest.year,
+            year=year,
         ),
     )
-    db.commit()
-    print("Synced", started.isoformat(), flush=True)
 
 
 def main():

@@ -119,6 +119,12 @@ class GanttStatusOut(BaseModel):
     recent: list[SyncLogOut]
 
 
+@router.get("/revision")
+def revision(db: Session = Depends(get_db)):
+    poll = db.get(GanttSyncState, "poll")
+    return {"revision": poll.last_success_at if poll else None}
+
+
 @router.get("/access", response_model=GanttAccessOut)
 def get_access() -> GanttAccessOut:
     """Reaching this body already means access: the router dependency has passed."""

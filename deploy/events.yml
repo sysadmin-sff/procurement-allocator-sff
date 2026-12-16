@@ -1,0 +1,31 @@
+# Additional Compose file for the internal CRM listener on tech.
+services:
+  crm-events:
+    image: procurement-allocator-sff-backend:latest
+    restart: unless-stopped
+    command: ["uvicorn", "app.amo.events:app", "--host", "0.0.0.0", "--port", "8090", "--no-access-log"]
+    env_file:
+      - backend/.env
+      - backend/.env.measurements
+    environment:
+      CRM_ACCOUNT_ID: "32002014"
+      GANTT_MOVES_ENABLED: "0"
+    networks:
+      default: {}
+      relay:
+        aliases: [procurement-events]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8090/health',timeout=3)"]
+      interval: 15s
+      timeout: 5s
+      retries: 4
+      start_period: 20s
+    logging:
+      driver: json-file
+      options:
+        max-size: "5m"
+        max-file: "3"
+networks:
+  relay:
+    external: true
+    name: n8n_default

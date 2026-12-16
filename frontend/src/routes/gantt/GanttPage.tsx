@@ -1,3 +1,4 @@
+import { useLiveRefresh } from '../../hooks/useLiveRefresh';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ApiError } from '../../api/client';
 import { ganttApi, type GanttBar as GanttBarData, type GanttTimeline } from '../../api/gantt';
@@ -63,6 +64,7 @@ export function GanttPage() {
   const request = useMeasurementsRequest(key, () => ganttApi.timeline(query));
   const timeline = request.data;
   const refresh = request.reload;
+  useLiveRefresh('gantt', refresh);
   useEffect(() => {
     const timer = window.setInterval(() => {
       if (document.visibilityState === 'visible') refresh();
@@ -118,7 +120,7 @@ export function GanttPage() {
           />
         )}
       </div>
-      {selected && <WorkCard workId={selected.work_id} label={selected.label} onClose={closeCard} />}
+      {selected && <WorkCard key={timeline?.synced_at} workId={selected.work_id} label={selected.label} onClose={closeCard} />}
     </div>
   );
 }

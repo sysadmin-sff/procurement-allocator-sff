@@ -1,3 +1,4 @@
+from app.amo import models as _amo_models  # noqa: F401  (ADR-0076)
 from app.gantt import models as _gantt_models  # noqa: F401  (ADR-0065)
 from app.installation import models as _installation_models  # noqa: F401  (ADR-0067)
 from app.measurements import models as _measurements_models  # noqa: F401  (ADR-0051 §1)

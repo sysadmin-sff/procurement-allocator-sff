@@ -694,3 +694,47 @@ def test_annotated_number_only_suggests_matching_part():
     row = {"C": "42    бетон"}
     classify(row, existing, related)
     assert row["duplicate"]
+
+
+def test_monthly_overhead_is_not_a_project_or_a_margin():
+    from app.installation.report import OVERHEAD
+
+    def record(key, end, income, cost, kind="Прочее"):
+        return dict(
+            id=key, source=dict(C=key, E=end, F=kind, L=income, AB=cost), edits={}, version=1
+        )
+
+    rows = [
+        record("id:12", "2026-09-01", 120000, 40000, "New Cage"),
+        record("id:13", "2026-09-02", 9526, 12000),
+        record("id:12_beton", "2026-09-02", 19540, 15000, "Бетон"),
+        record("other:2026-09", "2026-09-30", 1, 3456.96),
+        record("other:2026-10", "2026-10-31", None, 543.04),
+    ]
+    result = report(rows, 2026, [None] * 12)
+    sep, october = result["months"][8:10]
+    overhead = sep["types"][OVERHEAD]
+    assert overhead["margin"] is None and overhead["count"] == 0
+    assert overhead["AH"] == overhead["AC"] == 2.67
+    assert sep["combined"]["types"][OVERHEAD]["AH"] == 2.32
+    assert sep["types"]["Прочее"]["AH"] > 100
+    assert sep["types"]["Прочее"]["AI"] == -2474
+    assert sep["stats"]["AI"] == 74069.04
+    assert october["types"][OVERHEAD]["AH"] is None
+    assert result["annual"]["types"][OVERHEAD]["AH"] == 3.09
+
+
+def test_only_confirmed_imported_dollar_markers_are_excluded():
+    from app.installation.report import INCOME_MARKERS, project
+
+    assert len(INCOME_MARKERS) == 13
+    for key in INCOME_MARKERS:
+        record = dict(id=key, source=dict(C="Прочее", L=1, AB=3456.96), edits={}, version=1)
+        r = project(record)
+        assert r["income_marker"] and r["L"] is None and r["AI"] == -3456.96
+        assert r["AH"] is None and record["source"]["L"] == 1
+        for value in (None, 0, 1, 25):
+            assert project(dict(record, edits={"L": value}))["L"] == value
+        assert project(dict(record, source={"C": "Прочее", "L": 10}))["L"] == 10
+        for other in ("other:2026-10", "id:2", "manual:7"):
+            assert project(dict(record, id=other))["L"] == 1

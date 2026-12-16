@@ -222,7 +222,7 @@ function SheetDashboard({
   const rows: [string, Values][] = [
     ['Всего', period.stats],
     ...Object.entries(period.types).filter(
-      ([type, v]) => !['Доп. работы', 'Без типа'].includes(type) || v.rows,
+      ([type, v]) => !['Доп. работы', 'Без типа', 'Прочее'].includes(type) || v.rows,
     ),
   ];
   const names = ['New Cage', 'Repair', 'Motorized', ...(report.withConcrete ? ['Бетон'] : [])];
@@ -278,15 +278,17 @@ function SheetDashboard({
                     <td>
                       {fmt('L', v.L)}
                       <small>
-                        {i
+                        {v.overhead && !v.L
+                          ? 'Общие расходы'
+                          : i
                           ? fmt('share', v.share) + ' от факта'
                           : fmt('progress', v.progress) + ' от плана'}
                       </small>
                     </td>
-                    <td>{fmt('count', v.count)}</td>
+                    <td>{v.overhead ? '—' : fmt('count', v.count)}</td>
                     <td>
                       {fmt('AI', v.AI)}
-                      <small>Маржа {fmt('margin', v.margin)}</small>
+                      <small>{v.overhead ? 'Влияние на прибыль' : 'Маржа ' + fmt('margin', v.margin)}</small>
                     </td>
                   </tr>
                 ))}
@@ -305,7 +307,10 @@ function SheetDashboard({
               <tbody>
                 {rows.map(([type, v]) => (
                   <tr key={type}>
-                    <th>{type}</th>
+                    <th>
+                      {type}
+                      {!!v.overhead && <small>от выручки периода</small>}
+                    </th>
                     {[
                       ['AH', 'AG'],
                       ['Y', 'X'],
@@ -900,6 +905,9 @@ function Projects({
                               {r.C}
                             </span>
                           )}
+                          {!!r.income_marker && (
+                            <small className={s.stage}>Служебный $1 из таблицы исключён</small>
+                          )}
                           {typeof r.motor_status === 'string' && (
                             <small className={s.reason}>{r.motor_status}</small>
                           )}
@@ -1412,8 +1420,9 @@ export function Installation() {
         </>
       )}
       <p>
-        По дате окончания проекта · USD. Месячная строка «Прочее» влияет на прибыль и не входит в число
-        проектов. Комиссия показана отдельно от затрат.
+        По дате окончания проекта · USD. Месячная строка «Прочее» входит в расходы отдела.
+        Их доля считается от выручки периода. Проекты типа «Прочее» показаны отдельно.
+        Комиссия показана отдельно от затрат.
       </p>
     </div>
   );

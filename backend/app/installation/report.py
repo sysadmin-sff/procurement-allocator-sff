@@ -7,6 +7,12 @@ from decimal import ROUND_HALF_UP, Decimal
 
 MONTHS = "Январь Февраль Март Апрель Май Июнь Июль Август Сентябрь Октябрь Ноябрь Декабрь".split()
 TYPES = ["New Cage", "Repair", "Motorized", "Бетон", "Доп. работы", "Прочее"]
+OVERHEAD = "Прочие расходы отдела"
+# Confirmed against the historical workbook. A new $1 entry is real revenue.
+INCOME_MARKERS = {
+    *(f"other:2025-{m:02}" for m in range(6, 13)),
+    *(f"other:2026-{m:02}" for m in (1, 2, 5, 6, 7, 9)),
+}
 MANUAL = "F V X Z AB AD AJ".split()
 MONEY = "V X Z AB AD".split()
 TOTALS = "L V X Z AB AD AG AI M O Q R S T U G".split()
@@ -71,6 +77,9 @@ def project(record):
     r.pop("AE", None)
     r.pop("AF", None)
     r.update(id=record["id"], version=record["version"], other=record["id"].startswith("other:"))
+    if record["id"] in INCOME_MARKERS and "L" not in record["edits"] and r.get("L") == 1:
+        r["L"] = None
+        r["income_marker"] = True
     r.pop("crm_costs", None)
     r["manual"] = record["id"].startswith("manual:")
     if not r["other"] and not r["manual"]:
@@ -91,22 +100,22 @@ def project(record):
     r["AI"] = rounded(amount(r.get("L")) - amount(r["AG"]))
     for key, num in zip("HIJ", ["L", "Z", "AB"], strict=True):
         r[key] = ratio(r, num, "G", 1)
-    percentages(r)
+    percentages(r, None if r["other"] else r.get("L"))
     return r
 
 
-def percentages(r):
+def percentages(r, income):
     for k, n in zip(
         ["N", "P", "W", "Y", "AA", "AC", "AH"], ["M", "O", "V", "X", "Z", "AB", "AG"], strict=True
     ):
-        r[k] = ratio(r, n, "L")
+        r[k] = ratio({"cost": r.get(n), "income": income}, "cost", "income")
 
 
 def total(rows):
     r = {k: rounded(sum((amount(i.get(k)) for i in rows), Decimal(0))) for k in TOTALS}
     r["count"] = sum(not i["other"] for i in rows)
     r["margin"] = ratio(r, "AI", "L")
-    percentages(r)
+    percentages(r, r["L"])
     return r
 
 
@@ -179,15 +188,21 @@ def summarize(group, plan, include_concrete):
     stats = total(selected)
     stats["plan"] = plan
     stats["progress"] = ratio(stats, "L", "plan")
-    buckets = {t: [] for t in [*TYPES, "Без типа"]}
+    buckets = {t: [] for t in [*TYPES, "Без типа", OVERHEAD]}
     for row in selected:
-        kind = "Бетон" if row["concrete"] else row.get("F")
+        kind = OVERHEAD if row["other"] else "Бетон" if row["concrete"] else row.get("F")
         buckets[kind if kind in buckets else "Без типа"].append(row)
     types = {}
     for name, items in buckets.items():
         if name == "Бетон" and not include_concrete:
             continue
+        if name == OVERHEAD and not items:
+            continue
         item = total(items)
+        if name == OVERHEAD:
+            item["overhead"] = True
+            item["margin"] = None
+            percentages(item, stats["L"])
         item["share"] = ratio({"part": item["L"], "all": stats["L"]}, "part", "all")
         item["rows"] = len(items)
         types[name] = item

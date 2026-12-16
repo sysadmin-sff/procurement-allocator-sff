@@ -295,3 +295,17 @@ it('separates comparisons from the permit list and shows accounting gaps', async
   expect(screen.getByText('Пермит · Загрузить пермит')).toBeInTheDocument();
   expect(screen.queryByText('Pair')).toBeNull();
 });
+
+it('labels monthly overhead as a share of period revenue without a project margin', async () => {
+  const overhead = { overhead: true, rows: 1, L: 0, AG: 3456.96, AH: 2.67, AI: -3456.96 };
+  open('/installation?month=9', {
+    ...sample,
+    months: sample.months.map((m) => ({
+      ...m, types: { 'Прочие расходы отдела': overhead, Прочее: { rows: 0 } },
+    })),
+  });
+  expect(await screen.findByText('от выручки периода')).toBeInTheDocument();
+  expect(screen.getByText('2.67%')).toBeInTheDocument();
+  expect(screen.getByText('Влияние на прибыль').closest('td')).not.toHaveTextContent('Маржа');
+  expect(screen.queryByText('Прочее')).toBeNull();
+});

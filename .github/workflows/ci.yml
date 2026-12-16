@@ -16,16 +16,34 @@ jobs:
     defaults:
       run:
         working-directory: backend
-    services:
-      postgres:
-        image: pgvector/pgvector:pg17
-        env:
-          POSTGRES_PASSWORD: disposable
-        ports: ['5432:5432']
-        options: >-
-          --health-cmd "pg_isready -U postgres"
-          --health-interval 5s --health-timeout 5s --health-retries 10
     steps:
+      - name: Start disposable PostgreSQL 17 with pgvector
+        working-directory: /
+        shell: bash
+        run: |
+          set -euo pipefail
+          if docker pull pgvector/pgvector:pg17; then
+            docker run -d --name test-pg -e POSTGRES_PASSWORD=disposable \
+              -p 127.0.0.1:5432:5432 pgvector/pgvector:pg17
+          else
+            # Use signed PGDG packages on this disposable GitHub-hosted runner.
+            sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
+            sudo apt-get install -y postgresql-17 postgresql-17-pgvector
+            pg=/usr/lib/postgresql/17/bin
+            echo disposable > "$RUNNER_TEMP/pg-password"
+            "$pg/initdb" -D "$RUNNER_TEMP/test-pg" -U postgres \
+              --auth=scram-sha-256 --pwfile="$RUNNER_TEMP/pg-password"
+            "$pg/pg_ctl" -D "$RUNNER_TEMP/test-pg" -l "$RUNNER_TEMP/postgres.log" \
+              -o '-h 127.0.0.1 -p 5432' -w start
+          fi
+          for i in {1..30}; do
+            if PGPASSWORD=disposable psql -h 127.0.0.1 -U postgres -d postgres -Atc \
+              "SELECT 1 FROM pg_available_extensions WHERE name='vector'" | grep -qx 1; then
+              exit 0
+            fi
+            sleep 2
+          done
+          exit 1
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false

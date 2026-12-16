@@ -255,3 +255,6 @@ installation_snapshots.raw_rows.crm_routes содержит пары [pipeline_i
 У удалённой пользователем работы installation_rows.active=false и source.deleted_at
 содержит время удаления. Работа синхронизируется по ID в фоне и не попадает в отчёт.
 Восстановление удаляет отметку и активирует работу с прежними правками.
+
+В CI резервный запуск PostgreSQL 17 с pgvector из пакетов PGDG описан в ADR-0081.
+Тестовая БД остаётся на одноразовой машине GitHub Actions.

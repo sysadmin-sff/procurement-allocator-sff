@@ -792,6 +792,17 @@ def test_trash_confirm_version_export_restore_and_permissions(monkeypatch):
             save(db, rows, 2026, [0] * 12, raw)
             report_data = client.get(url).json()
             assert report_data["trash"][0]["AI"] == 88
+            actor.effective_role = "accountant"
+            restricted = client.get(url).json()
+            assert not restricted["can_manage"] and not restricted["trash"]
+            assert client.post(path + "restore", json=dict(body, version=3)).status_code == 403
+            actor.effective_role = "superadmin"
+            assert (
+                client.patch(
+                    path.rstrip("/"), json={"version": 3, "changes": {"Z": "99"}}
+                ).status_code
+                == 409
+            )
             assert report_data["annual"]["stats"]["count"] == 0
             assert report_data["annual"]["concrete"]["L"] == 30
             book = load_workbook(BytesIO(client.get("/installation/export.xlsx").content))

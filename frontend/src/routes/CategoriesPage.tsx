@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react';
 import { categoriesApi } from '../api/categories';
 import type { Category, CategoryCreate } from '../api/types';
-import { useCurrentUser } from '../auth/AuthContext';
 import { Button } from '../components/Button';
 import { ConfirmButton } from '../components/ConfirmButton';
 import { EmptyState } from '../components/EmptyState';
@@ -12,9 +11,6 @@ import styles from '../components/CrudScreen.module.css';
 type Status = 'loading' | 'ready' | 'error';
 
 export function CategoriesPage() {
-  /* UI convenience only, not a security boundary — real enforcement is
-     require_role("admin") on the backend router (ADR-0024 §4/§5). */
-  const isAdmin = useCurrentUser().role === 'admin';
   const [categories, setCategories] = useState<Category[]>([]);
   const [status, setStatus] = useState<Status>('loading');
   const [loadError, setLoadError] = useState<unknown>(null);
@@ -100,7 +96,7 @@ export function CategoriesPage() {
         <div className={styles.header}>
           <h1 className={styles.title}>Категории</h1>
           {!formOpen && (
-            <Button variant="primary" disabled={!isAdmin} onClick={openCreate}>
+            <Button variant="primary" onClick={openCreate}>
               + Добавить категорию
             </Button>
           )}
@@ -137,7 +133,7 @@ export function CategoriesPage() {
                 title="Категорий пока нет"
                 description="Добавьте первую категорию, чтобы можно было заводить материалы."
                 action={
-                  <Button variant="primary" disabled={!isAdmin} onClick={openCreate}>
+                  <Button variant="primary" onClick={openCreate}>
                     Добавить категорию »
                   </Button>
                 }
@@ -164,18 +160,16 @@ export function CategoriesPage() {
                           <input
                             type="checkbox"
                             checked={category.requires_single_supplier}
-                            disabled={!isAdmin}
                             onChange={() => void handleToggleRequiresSingleSupplier(category)}
                           />
                         </td>
                         <td>
                           <div className={styles.actionsCell}>
-                            <Button variant="ghost" disabled={!isAdmin} onClick={() => openEdit(category)}>
+                            <Button variant="ghost" onClick={() => openEdit(category)}>
                               Переименовать
                             </Button>
                             <ConfirmButton
                               label="Удалить"
-                              disabled={!isAdmin}
                               onConfirm={() => handleDelete(category)}
                             />
                           </div>

@@ -19,6 +19,14 @@ services:
       retries: 10
 
   backend:
+    # ADR-0075: private preview. Only the creator may use these modules.
+    environment:
+      GANTT_ENABLED: "true"
+      INSTALLATION_ENABLED: "1"
+      GANTT_PUBLISHED: "0"
+      INSTALLATION_PUBLISHED: "0"
+      GANTT_MOVES_ENABLED: "0"
+      GANTT_SYNC_ENABLED: "false"
     build:
       context: ./backend
       dockerfile: Dockerfile
@@ -69,6 +77,35 @@ services:
     stop_grace_period: 30s
     healthcheck:
       test: ["CMD", "python", "-m", "app.measurements.healthcheck"]
+      interval: 60s
+      timeout: 15s
+      retries: 3
+      start_period: 120s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"
+
+  # Gantt module, ADR-0065. Started only with `--profile gantt`; no main
+  # service depends on it. Same image as backend. Its own amoCRM integration
+  # token lives only in backend/.env.gantt (git-ignored, server only).
+  gantt-worker:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    profiles: ["gantt"]
+    restart: unless-stopped
+    command: ["python", "-m", "app.gantt.worker"]
+    env_file:
+      - backend/.env
+      - backend/.env.gantt
+    depends_on:
+      postgres:
+        condition: service_healthy
+    stop_grace_period: 30s
+    healthcheck:
+      test: ["CMD", "python", "-m", "app.gantt.healthcheck"]
       interval: 60s
       timeout: 15s
       retries: 3

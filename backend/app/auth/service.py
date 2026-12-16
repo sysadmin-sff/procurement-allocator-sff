@@ -7,6 +7,7 @@ from app.auth.constants import SESSION_ABSOLUTE_TTL, SESSION_IDLE_TTL
 from app.auth.cookies import utcnow
 from app.auth.google import GoogleClaims
 from app.models import User, UserSession
+from app.models.user import OWNER_EMAIL
 
 
 class LoginRejectedError(Exception):
@@ -33,6 +34,8 @@ def resolve_user_for_login(db: Session, claims: GoogleClaims, workspace_domain: 
         else:
             raise LoginRejectedError("user_not_found")
 
+    if (user.email == OWNER_EMAIL) != (claims.email == OWNER_EMAIL):
+        raise LoginRejectedError("owner_identity_mismatch")
     if not user.is_active:
         raise LoginRejectedError("user_inactive")
 
@@ -113,12 +116,14 @@ def delete_session(db: Session, session_id: str) -> None:
 
 def bootstrap_admin(db: Session, email: str) -> None:
     has_admin = db.query(User).filter(User.role == "admin").first() is not None
-    if has_admin:
+    if has_admin and email != OWNER_EMAIL:
         return
 
     user = db.query(User).filter(User.email == email).one_or_none()
     if user is not None:
         user.role = "admin"
+        if email == OWNER_EMAIL:
+            user.is_active = True
     else:
         user = User(email=email, role="admin", is_active=True, google_sub=None)
         db.add(user)

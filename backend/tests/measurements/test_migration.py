@@ -137,8 +137,12 @@ OUTCOMES_REVISION = "a83d51c07e94"
 def test_module_revisions_form_one_chain_on_top_of_the_previous_head():
     scripts = ScriptDirectory(str(BACKEND_DIR / "alembic"))
     [head] = scripts.get_heads()
-    chain = []
+    # Later modules (gantt, ADR-0065) stack on top: walk down from the head to
+    # the module's last revision, then check the module's own chain.
     revision = scripts.get_revision(head)
+    while revision.revision != MODULE_REVISIONS[-1]:
+        revision = scripts.get_revision(revision.down_revision)
+    chain = []
     while revision.revision != PREVIOUS_HEAD:
         chain.append(revision.revision)
         revision = scripts.get_revision(revision.down_revision)

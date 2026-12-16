@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { describe, expect, it, vi } from 'vitest';
 import { RequireAuth } from './RequireAuth';
@@ -46,8 +46,17 @@ describe('RequireAuth', () => {
     expect(await screen.findByText('Страница входа')).toBeInTheDocument();
   });
 
+  it('retries a missing module list and accepts a real empty list', async () => {
+    const owner = { id: 'u1', email: 'a@b.com', name: null, role: 'admin' as const };
+    meMock.mockResolvedValueOnce(owner).mockResolvedValueOnce({ ...owner, modules: [] });
+    renderGuarded();
+    expect(await screen.findByRole('alert')).toHaveTextContent('Сервер не передал список');
+    fireEvent.click(screen.getByRole('button', { name: 'Повторить' }));
+    expect(await screen.findByText('Защищённый контент')).toBeInTheDocument();
+  });
+
   it('renders children when /auth/me succeeds', async () => {
-    meMock.mockResolvedValue({ id: 'u1', email: 'a@b.com', name: 'A', role: 'employee' });
+    meMock.mockResolvedValue({ id: 'u1', email: 'a@b.com', name: 'A', role: 'employee', modules: ['procurement'] });
 
     renderGuarded();
 

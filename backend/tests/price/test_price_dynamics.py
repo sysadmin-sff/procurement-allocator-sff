@@ -139,7 +139,7 @@ def _client(make_user, make_session, role):
 
 def test_dynamics_endpoint(db_session, make_user, make_session):
     admin = _client(make_user, make_session, "admin")
-    assert _client(make_user, make_session, "employee").get("/prices/dynamics").status_code == 403
+    assert _client(make_user, make_session, "employee").get("/prices/dynamics").status_code == 200
 
     default = admin.get("/prices/dynamics")
     assert default.status_code == 200, default.text

@@ -8,6 +8,7 @@ from app.api.schemas.user import UserCreate, UserOut, UserUpdate
 from app.auth.dependencies import get_current_user, require_role
 from app.core.database import get_db
 from app.models import User, UserSession
+from app.models.user import OWNER_EMAIL
 
 router = APIRouter(prefix="/users", dependencies=[Depends(require_role("admin"))])
 
@@ -19,6 +20,8 @@ def list_users(db: Session = Depends(get_db)) -> list[User]:
 
 @router.post("", response_model=UserOut, status_code=201)
 def create_user(payload: UserCreate, db: Session = Depends(get_db)) -> User:
+    if payload.email.strip().lower() == OWNER_EMAIL:
+        raise HTTPException(403, "Creator account is reserved")
     user = User(
         email=payload.email, role=payload.role, is_active=payload.is_active, google_sub=None
     )
@@ -44,6 +47,9 @@ def update_user(
     user = db.get(User, user_id)
     if user is None:
         raise HTTPException(status_code=404, detail="User not found")
+
+    if user.email == OWNER_EMAIL:
+        raise HTTPException(403, "Creator account is protected")
 
     deactivating_self = (
         payload.is_active is False and user.id == current_user.id and user.role == "admin"

@@ -41,7 +41,7 @@ def test_list_categories_as_employee_succeeds(make_user, make_session):
     assert response.status_code == 200
 
 
-def test_create_category_as_employee_returns_403(make_user, make_session):
+def test_create_category_as_employee_succeeds(db_session, make_user, make_session):
     employee = make_user(email="employee-create@screen-factory-florida.com", role="employee")
     employee_session = make_session(employee, csrf_token=CSRF)
     response = _client_as(employee_session).post(
@@ -49,27 +49,28 @@ def test_create_category_as_employee_returns_403(make_user, make_session):
         json={"name": "TestX", "sku_prefix": "TSTX"},
         headers={"X-CSRF-Token": CSRF},
     )
-    assert response.status_code == 403
+    assert response.status_code == 201
+    db_session[1].append(response.json()["id"])
 
 
-def test_patch_category_as_employee_returns_403(make_category, make_user, make_session):
+def test_patch_category_as_employee_succeeds(make_category, make_user, make_session):
     category = make_category()
     employee = make_user(email="employee-patch@screen-factory-florida.com", role="employee")
     employee_session = make_session(employee, csrf_token=CSRF)
     response = _client_as(employee_session).patch(
         f"/categories/{category.id}", json={"name": "Y"}, headers={"X-CSRF-Token": CSRF}
     )
-    assert response.status_code == 403
+    assert response.status_code == 200
 
 
-def test_delete_category_as_employee_returns_403(make_category, make_user, make_session):
+def test_delete_category_as_employee_succeeds(make_category, make_user, make_session):
     category = make_category()
     employee = make_user(email="employee-delete@screen-factory-florida.com", role="employee")
     employee_session = make_session(employee, csrf_token=CSRF)
     response = _client_as(employee_session).delete(
         f"/categories/{category.id}", headers={"X-CSRF-Token": CSRF}
     )
-    assert response.status_code == 403
+    assert response.status_code == 204
 
 
 def test_no_session_returns_401_on_all_mutating_paths(make_category):

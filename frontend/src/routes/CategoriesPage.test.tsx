@@ -54,13 +54,13 @@ describe('CategoriesPage', () => {
     expect(screen.getByText('CONN')).toBeInTheDocument();
   });
 
-  it('disables add/edit/delete actions for employee role', async () => {
+  it('enables add/edit/delete actions for employee role', async () => {
     renderAs('employee');
 
     expect(await screen.findByText('Doors')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /добавить категорию/i })).toBeDisabled();
-    expect(screen.getAllByRole('button', { name: /переименовать/i })[0]).toBeDisabled();
-    expect(screen.getAllByRole('button', { name: /удалить/i })[0]).toBeDisabled();
+    expect(screen.getByRole('button', { name: /добавить категорию/i })).toBeEnabled();
+    expect(screen.getAllByRole('button', { name: /переименовать/i })[0]).toBeEnabled();
+    expect(screen.getAllByRole('button', { name: /удалить/i })[0]).toBeEnabled();
   });
 
   it('creates a new category via the form, sku_prefix included only on create', async () => {

@@ -11,7 +11,7 @@ from app.api.schemas.purchase_record import (
     SupplierTotalOut,
     TotalComparisonOut,
 )
-from app.auth.dependencies import get_current_user
+from app.auth.dependencies import get_current_user, require_procurement
 from app.core.database import get_db
 from app.models import Project, PurchaseRecord, User
 from app.purchase_records.service import (
@@ -24,7 +24,7 @@ from app.purchase_records.service import (
 )
 
 router = APIRouter(
-    prefix="/projects/{project_id}/purchase-records", dependencies=[Depends(get_current_user)]
+    prefix="/projects/{project_id}/purchase-records", dependencies=[Depends(require_procurement)]
 )
 
 

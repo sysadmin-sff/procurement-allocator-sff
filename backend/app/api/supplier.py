@@ -16,7 +16,7 @@ from app.api.schemas.supplier import (
     SupplierOut,
     SupplierUpdate,
 )
-from app.auth.dependencies import get_current_user
+from app.auth.dependencies import require_procurement
 from app.core.database import get_db
 from app.models import Office, Supplier, SupplierContact
 from app.order_response_parser.service import AliasNotFoundError, delete_response_alias
@@ -32,7 +32,7 @@ from app.supplier_directory.service import (
     update_office,
 )
 
-router = APIRouter(prefix="/suppliers", dependencies=[Depends(get_current_user)])
+router = APIRouter(prefix="/suppliers", dependencies=[Depends(require_procurement)])
 
 
 @router.post("", response_model=SupplierOut, status_code=201)

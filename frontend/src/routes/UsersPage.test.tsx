@@ -112,3 +112,16 @@ describe('UsersPage', () => {
     expect(await screen.findByText('Недостаточно прав')).toBeInTheDocument();
   });
 });
+
+it('protects the creator and offers four assignable roles', async () => {
+  vi.mocked(usersApi.list).mockResolvedValue([{ ...users[0], role: 'superadmin' }]);
+  const user = userEvent.setup();
+  renderAs('superadmin');
+  expect(await screen.findByText(/Суперадминистратор/)).toBeInTheDocument();
+  expect(screen.queryByRole('button', {name: 'Изменить роль'})).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', {name: 'Отключить'})).not.toBeInTheDocument();
+  await user.click(screen.getByRole('button', {name: /добавить пользователя/i}));
+  expect(screen.getAllByRole('option').map(o => o.textContent)).toEqual([
+    'Закупки', 'Бухгалтер', 'Менеджер проектов', 'Администратор',
+  ]);
+});

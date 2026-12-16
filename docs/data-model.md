@@ -187,7 +187,7 @@ erDiagram
         string google_sub "nullable — заполняется при первом логине, ADR-0024"
         string email "уникальность через ix_users_email"
         string name "nullable"
-        string role "admin/employee, ADR-0024"
+        string role "Роль отдела, ADR-0075"
         bool is_active
         datetime last_login_at "nullable"
         datetime created_at
@@ -361,7 +361,8 @@ ordered → completed`. Первые три перехода — автомат�
 `google_sub` обеспечена частичным индексом (`WHERE google_sub IS NOT NULL`),
 а не обычным unique-constraint, именно из-за множественных `NULL` у
 непровизионированных строк. `User.email` уникален через `ix_users_email`.
-`User.role` — `"admin" | "employee"`, ничего больше не имеет смысла.
+User.role хранит admin, employee (закупки), accountant или project_manager.
+Роль superadmin вычисляется только для адреса создателя, в БД остаётся admin (ADR-0075).
 Записи `UserSession` при логауте удаляются физически, а не помечаются
 флагом — история сессий не несёт продуктовой ценности, в отличие от
 `Price`/`User`, где soft-состояние осмысленно.
@@ -544,3 +545,144 @@ erDiagram
   `excluded_lead_ids` и у сделок с `deleted_at`. Первичное заполнение и смена
   `rule_version` — скрипт `python -m app.measurements.scripts.recompute`;
   `outcomes_stale` в `/measurements/status` — строки со старой `rule_version`.
+
+## Модуль «Гант» (ADR-0065)
+
+Таблицы с префиксом `gantt_`, ревизии `3e5363033b50` (поверх `c7e2a9d40b15`) и
+`8d41c6e2b9f7` (ключ секции).
+id сделок и значений полей amo — натуральные ключи `BigInteger`. Жёсткие FK
+только внутри справочников модуля (бригада → секция, привязка → бригада,
+член группы → группа); работа ссылается на сделку и бригаду без FK к amo.
+Миграция засевает секции «Бетон»/«Монтаж», три ПЛАН-строки, восемь групп
+статусов с членами и строку настроек.
+
+```mermaid
+erDiagram
+    GanttSection ||--o{ GanttCrew : "section_id (SET NULL)"
+    GanttCrew ||--o{ GanttCrewBinding : "значения полей amo"
+    GanttDeal ||--o{ GanttWork : "lead_id"
+    GanttCrew ||--o{ GanttWork : "crew_id; NULL → ПЛАН-строка"
+    GanttStatusGroup ||--o{ GanttStatusGroupMember : "CASCADE"
+
+    GanttDeal {
+        bigint lead_id PK
+        string deal_number
+        bigint pipeline_id
+        bigint status_id
+        string region
+        string materials_status
+        jsonb raw "custom_fields_values"
+        datetime amo_updated_at "upsert не откатывает назад"
+        datetime deleted_at "is_deleted или сверка"
+    }
+    GanttWork {
+        uuid id PK
+        bigint lead_id "UNIQUE с kind, seq"
+        string kind "mount/concrete/dop_mount/dop_concrete"
+        int seq "номер доп. блока, иначе 1"
+        uuid crew_id
+        bigint crew_enum_id
+        date start_date
+        int days "календарные"
+        string status_text "значение поля статуса"
+        jsonb flags "incomplete/invalid_days"
+        datetime removed_at "блок очищен в amo"
+    }
+    GanttSection {
+        uuid id PK
+        string name "UNIQUE, меняет админ"
+        int sort
+        string key "UNIQUE: mount/concrete — секции, куда синхронизация кладёт новые бригады"
+    }
+    GanttCrew {
+        uuid id PK
+        string name
+        uuid section_id
+        int sort
+        string kind "crew/plan/test"
+        string plan_for "mount/concrete/dop, только у plan"
+        bool hidden
+        bool needs_review "новая из amo"
+    }
+    GanttCrewBinding {
+        bigint field_id PK
+        bigint enum_id PK
+        uuid crew_id
+        string amo_label
+        datetime missing_since "значение исчезло из amo"
+    }
+    GanttStatusGroup {
+        uuid id PK
+        string name
+        string bg "#RRGGBB"
+        string fg "#RRGGBB"
+        int sort
+        string role "normal/empty/other"
+        bool hide_on_gantt
+        bool show_in_legend
+    }
+    GanttStatusGroupMember {
+        uuid id PK
+        uuid group_id
+        string status_norm "UNIQUE: статус в одной группе"
+        string status_label
+    }
+```
+
+Прочие таблицы:
+
+- `gantt_status_values` — значения полей «Монтаж — Статус» / «Бетон — Статус»
+  из amo (`field_id`, `enum_id`, `label`, `missing_since`); источник блока
+  «Новые статусы из amo».
+- `gantt_settings` — одна строка (`id = 1`): `show_overlaps`,
+  `no_concrete_values` (значения «Бетон — Партнёр», при которых бетонная
+  работа не создаётся; применяется при следующем разборе сделки),
+  `track_from` (date, 1-е число месяца, по умолчанию 2026-10-01): начало учёта —
+  работы, закончившиеся раньше, не показываются и не считаются проблемами;
+  в базе они остаются.
+- `gantt_sync_state` — по потоку (`poll`, `reference`, `reconcile`, `worker`):
+  watermark, последняя попытка/успех, статус, код HTTP, счётчики, heartbeat.
+- `gantt_sync_log` — журнал циклов (источник, результат, длительность,
+  сделок, изменённых работ, класс ошибки); хранится 30 дней.
+
+## Аналитика отдела монтажа · ADR-0067
+
+```mermaid
+erDiagram
+    installation_rows {
+        text id PK
+        jsonb source
+        jsonb edits
+        integer version
+        boolean active
+    }
+    installation_snapshots {
+        integer year PK
+        jsonb plans
+        timestamptz imported_at
+        integer unmatched
+        jsonb raw_rows
+    }
+```
+
+Миграция d301e99bc157 после a7c3f1d2e8b4. Таблицы не требуют FK между собой. Год отчёта определяется по дате окончания в source.E. plans содержит 12 значений за год, выбранный в исходной книге. imported_at обозначает время импорта, актуальность первичных данных в CRM он не гарантирует. unmatched хранит число ID листа n8ndata, которым не соответствует заполненная строка проектов.
+
+Ключи строк — id: с идентификатором источника, legacy: с хешем набора C/D/F/K/L для истории и other:YYYY-MM для прочих расходов. Месячная строка распознаётся по названию, один лишь тип «Прочее» недостаточен. Ключ истории меняется при изменении составных полей. Импорт отклоняет неоднозначность и потерю редактированной строки. При исчезновении обычной строки из снимка она становится неактивной. Транзакционная блокировка сериализует повторный импорт. Изменение source или edits увеличивает version. Источники и исправления не содержат производных итогов. Для обычных проектов edits ограничен колонками F, V, X, Z, AB, AD и AJ. Для other:YYYY-MM дополнительно разрешены C, D, E, G, K, L, M, O, Q, R, S и T. Название обязательно, дата E должна оставаться в соответствующем месяце. При расчёте эти значения имеют приоритет, включая явную очистку.
+
+Расходы проекта равны V + X + Z + AB. Комиссия AD отображается отдельно. Прибыль равна выручке за вычетом расходов, в том числе для строки other без выручки. При нулевом знаменателе доля отсутствует. Месячная строка исключена из счётчика проектов.
+
+## Состав снимка для выгрузки · ADR-0068
+
+Миграция 43fc12ec7692 добавляет installation_snapshots.raw_rows (JSONB, допускает NULL для старых снимков). Ключ feed содержит исходные значения A–M листа n8ndata, unlinked — идентификаторы, не связанные с именованными проектами, incomplete — строки реестра без названия с исходными значениями или ID. Для более раннего снимка повторить импорт. При отсутствии данных API отказывается выдавать неполный отчёт. Поля отделены от финансовых итогов.
+
+## Прямое чтение amoCRM · ADR-0069
+
+Схема PostgreSQL прежняя. В installation_rows ключ id:<deal> относится к монтажу, id:<deal>_beton к бетону. В source признак pending означает редактируемый проект вне расчёта и итогов выгрузки, unavailable означает, что последнее чтение не подтвердило наличие записи. При сохранении ручных полей меняются edits и version. Отдельное включение в отчёт снимает pending под блокировкой после проверки номера, окончания и версии. В installation_snapshots.raw_rows отметка crm_at указывает время начала последнего успешного цикла, feed отражает исторический импорт книги.
+
+## Расходы из amoCRM · ADR-0070
+
+Объект source.crm_costs содержит V, X, AB, AD только у основной строки с прямой привязкой. Его отсутствие указывает на прежний снимок или отдельный тип строки. В ответе API origin_<колонка> отмечает автоматическую сумму, previous_<колонка> хранит прежнее значение при отличии. В локальной БД ручные поля и edits сохраняются. После их применения сервер подставляет доступные автоматические суммы перед расчётом итогов. В затраты входят V, X, Z и AB. AD выводится отдельно.
+
+ADR-0071. В installation_rows.source у импортированных записей ключи V, X, Z, AB, AD присутствуют даже при JSON null. У новых записей CRM эти ключи отсутствуют. Удаление null при переносе изменит исторические итоги.
+
+installation_rows с ключом manual:<uuid> хранит текущие исходные поля в source без A и внешних ссылок. PATCH меняет source и version. Импорт книги сохраняет такие записи. Схема прежняя.

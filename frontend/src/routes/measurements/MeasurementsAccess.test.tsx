@@ -14,7 +14,6 @@ vi.mock('../../api/measurements', async (importOriginal) => ({
   measurementsApi: { access: vi.fn(), metrics: vi.fn(), visits: vi.fn(), status: vi.fn() },
 }));
 
-const accessMock = vi.mocked(measurementsApi.access);
 const metricsMock = vi.mocked(measurementsApi.metrics);
 const visitsMock = vi.mocked(measurementsApi.visits);
 
@@ -32,15 +31,14 @@ describe('прямой заход в «Замеры» без доступа', ()
       id: 'u1',
       email: 'jane@screen-factory-florida.com',
       name: 'Jane Doe',
-      role: 'employee',
+      role: 'accountant',
+      modules: ['measurements'],
     });
-    accessMock.mockReset();
     metricsMock.mockReset();
     visitsMock.mockReset();
   });
 
   it('403 → «нет доступа к разделу», inside the app layout, no redirect', async () => {
-    accessMock.mockRejectedValue(new ApiError(403, { detail: 'Insufficient permissions' }));
     metricsMock.mockRejectedValue(new ApiError(403, { detail: 'Insufficient permissions' }));
 
     renderAt('/measurements');
@@ -51,7 +49,6 @@ describe('прямой заход в «Замеры» без доступа', ()
   });
 
   it('404 → «раздел выключен»', async () => {
-    accessMock.mockRejectedValue(new ApiError(404, { detail: 'Not Found' }));
     metricsMock.mockRejectedValue(new ApiError(404, { detail: 'Not Found' }));
 
     renderAt('/measurements');
@@ -60,7 +57,6 @@ describe('прямой заход в «Замеры» без доступа', ()
   });
 
   it('the visits page shows the same messages', async () => {
-    accessMock.mockRejectedValue(new ApiError(403, {}));
     visitsMock.mockRejectedValue(new ApiError(403, { detail: 'Insufficient permissions' }));
 
     renderAt('/measurements/visits?from=2026-10-01&to=2026-10-31');
@@ -69,7 +65,6 @@ describe('прямой заход в «Замеры» без доступа', ()
   });
 
   it('another error shows the message and a retry button', async () => {
-    accessMock.mockResolvedValue({ access: true });
     metricsMock.mockRejectedValue(new ApiError(500, { detail: 'Internal Server Error' }));
 
     renderAt('/measurements');

@@ -1,0 +1,248 @@
+"""Column names follow the accounting workbook. All amounts use decimal arithmetic."""
+
+import re
+from collections import defaultdict
+from datetime import date, timedelta
+from decimal import ROUND_HALF_UP, Decimal
+
+MONTHS = "Январь Февраль Март Апрель Май Июнь Июль Август Сентябрь Октябрь Ноябрь Декабрь".split()
+TYPES = ["New Cage", "Repair", "Бетон", "Доп. работы", "Прочее"]
+MANUAL = "F V X Z AB AD AJ".split()
+MONEY = "V X Z AB AD".split()
+TOTALS = "L V X Z AB AD AG AI M O Q R S T U G".split()
+
+
+def amount(x):
+    return Decimal(str(x or 0))
+
+
+def rounded(x):
+    return float(x.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP))
+
+
+def ratio(row, a, b, mult=100):
+    if row.get(a) is None or not row.get(b):
+        return None
+    return rounded(amount(row[a]) * mult / amount(row[b]))
+
+
+def crm_candidates(source):
+    """Keep original accounting values separate from the latest CRM observation."""
+    costs = source.get("crm_costs")
+    if costs is None or not str(source.get("A")).isdigit():
+        return {}
+    result = {
+        key: rounded(amount(costs[key]))
+        for key in ("V", "X", "AB", "AD")
+        if costs.get(key) not in (None, -1)
+    }
+    q, r, t = (source.get(k) for k in "QRT")
+    if -1 not in (q, r, t) and any(v is not None for v in (q, r, t)):
+        result["Z"] = rounded(amount(q) + amount(r) - amount(t))
+    return result
+
+
+def accounting_controls(source, edits, key):
+    # snapshot.parse preserves every accounting column, including blank cells.
+    # crm.expand stores its candidates separately and never creates those keys.
+    return key in edits or key in source
+
+
+def is_concrete(row):
+    if row.get("other"):
+        return False
+    if str(row.get("A") or "").endswith("_beton"):
+        return True
+    kind = str(row.get("F") or "").strip().casefold()
+    if kind:
+        return kind == "бетон"
+    return row["id"].startswith("legacy:") and row["C"].strip().casefold().endswith(" бетон")
+
+
+def project(record):
+    r = {**record["source"], **record["edits"]}
+    # Older snapshots retain the original workbook columns for archival purposes.
+    r.pop("AE", None)
+    r.pop("AF", None)
+    r.update(id=record["id"], version=record["version"], other=record["id"].startswith("other:"))
+    r.pop("crm_costs", None)
+    r["manual"] = record["id"].startswith("manual:")
+    if not r["other"] and not r["manual"]:
+        for key, value in crm_candidates(record["source"]).items():
+            if accounting_controls(record["source"], record["edits"], key):
+                if r.get(key) is not None and amount(r[key]) != amount(value):
+                    r["comparison_" + key] = value
+                continue
+            r["origin_" + key] = "formula" if key == "Z" else "crm"
+            r[key] = value
+    r["concrete"] = is_concrete(r)
+    r["U"] = rounded(sum(amount(r.get(k)) for k in "QRS") - amount(r.get("T")))
+    r["AG"] = rounded(sum(amount(r.get(k)) for k in ("V", "X", "Z", "AB")))
+    r["AI"] = rounded(amount(r.get("L")) - amount(r["AG"]))
+    for key, num in zip("HIJ", ["L", "Z", "AB"], strict=True):
+        r[key] = ratio(r, num, "G", 1)
+    percentages(r)
+    return r
+
+
+def percentages(r):
+    for k, n in zip(
+        ["N", "P", "W", "Y", "AA", "AC", "AH"], ["M", "O", "V", "X", "Z", "AB", "AG"], strict=True
+    ):
+        r[k] = ratio(r, n, "L")
+
+
+def total(rows):
+    r = {k: rounded(sum((amount(i.get(k)) for i in rows), Decimal(0))) for k in TOTALS}
+    r["count"] = sum(not i["other"] for i in rows)
+    r["margin"] = ratio(r, "AI", "L")
+    percentages(r)
+    return r
+
+
+def project_number(row):
+    name = " ".join(str(row.get("C") or "").casefold().split())
+    return name.removeprefix("#").strip().removesuffix(" бетон").strip()
+
+
+def order_projects(rows):
+    """Place concrete immediately after its project, within one reporting group only."""
+    ordered = sorted(
+        rows, key=lambda r: (bool(r.get("other")), r.get("E") or "", str(r.get("C") or ""))
+    )
+    by_id = {}
+    by_number = defaultdict(list)
+    concrete = []
+    for row in ordered:
+        if row.get("other") or row.get("manual"):
+            continue
+        key = str(row.get("A") or "")
+        if key.endswith("_beton") or (
+            not key.isdigit()
+            and (
+                row.get("F") == "Бетон"
+                or str(row.get("C") or "").strip().casefold().endswith(" бетон")
+            )
+        ):
+            concrete.append(row)
+        else:
+            if key.isdigit():
+                by_id[key] = row
+            by_number[project_number(row)].append(row)
+
+    children = defaultdict(list)
+    attached = set()
+    for row in concrete:
+        key = str(row.get("A") or "")
+        parent = by_id.get(key.removesuffix("_beton"))
+        if parent is None:
+            number = project_number(row)
+            candidates = by_number[number]
+            # An old workbook row can lack an ID. Never override two conflicting CRM IDs.
+            if len(candidates) != 1 or not re.search(r"[0-9]", number):
+                continue
+            parent = candidates[0]
+            if key and parent.get("A"):
+                continue
+        children[parent["id"]].append(row)
+        attached.add(row["id"])
+
+    result = []
+    for row in ordered:
+        if row["id"] not in attached:
+            result.append(row)
+            result.extend(children[row["id"]])
+    return result
+
+
+def order_review(rows):
+    periods = defaultdict(list)
+    for row in rows:
+        periods[(row.get("E") or row.get("D") or "9999-99")[:7]].append(row)
+    return [r for key in sorted(periods) for r in order_projects(periods[key])]
+
+
+def summarize(group, plan, include_concrete):
+    selected = [r for r in group if include_concrete or not r["concrete"]]
+    stats = total(selected)
+    stats["plan"] = plan
+    stats["progress"] = ratio(stats, "L", "plan")
+    buckets = {t: [] for t in [*TYPES, "Без типа"]}
+    for row in selected:
+        kind = "Бетон" if row["concrete"] else row.get("F")
+        buckets[kind if kind in buckets else "Без типа"].append(row)
+    types = {}
+    for name, items in buckets.items():
+        if name == "Бетон" and not include_concrete:
+            continue
+        item = total(items)
+        item["share"] = ratio({"part": item["L"], "all": stats["L"]}, "part", "all")
+        item["rows"] = len(items)
+        types[name] = item
+    return dict(stats=stats, types=types)
+
+
+def period(group, plan):
+    return dict(
+        **summarize(group, plan, False),
+        combined=summarize(group, plan, True),
+        concrete=total([r for r in group if r["concrete"]]),
+    )
+
+
+def report(records, year, plans):
+    rows = [project(r) for r in records]
+    months = []
+    annual = []
+    for m, name in enumerate(MONTHS, 1):
+        key = f"{year}-{m:02}"
+        group = order_projects([r for r in rows if (r.get("E") or "")[:7] == key])
+        annual.extend(group)
+        months.append(dict(name=name, month=m, rows=group, **period(group, plans[m - 1])))
+    plan = (
+        rounded(sum(map(amount, plans), Decimal(0))) if any(p is not None for p in plans) else None
+    )
+    return {
+        "months": months,
+        "annual": period(annual, plan),
+        "undated": order_review([r for r in rows if not r.get("E")]),
+    }
+
+
+def closed_months(start: date, today: date):
+    current = start.replace(day=1)
+    while current < today.replace(day=1):
+        following = (current.replace(day=28) + timedelta(days=4)).replace(day=1)
+        end = following - timedelta(days=1)
+        yield (
+            "other:" + end.isoformat()[:7],
+            {"C": "Прочее " + MONTHS[end.month - 1].lower(), "E": end.isoformat(), "F": "Прочее"},
+        )
+        current = following
+
+
+def review_rows(raw):
+    """Read-only exceptions. Never add them to project totals or infer a match by name."""
+    if not raw:
+        return []
+    loose = set(raw["unlinked"])
+    rows = []
+    by_id = {}
+    for source, items in (("n8ndata", raw["feed"]), ("Проекты", raw["incomplete"])):
+        for r in items:
+            if source == "n8ndata" and r.get("A") is not None and str(r["A"]) not in loose:
+                continue
+            # Only expose the columns used by the registry, never cached workbook totals.
+            fields = {k: r.get(k) for k in ["A", "C", "D", "E", "G", "K", "L", "M", "O", *"QRST"]}
+            key = str(r.get("A"))
+            if r.get("A") is not None and key in by_id:
+                existing = by_id.pop(key)
+                existing["review"] = "n8ndata + Проекты"
+                for k, value in fields.items():
+                    if existing[k] is None:
+                        existing[k] = value
+                continue
+            rows.append(dict(fields, review=source, id=f"review:{len(rows)}"))
+            if source == "n8ndata" and r.get("A") is not None:
+                by_id[key] = rows[-1]
+    return rows

@@ -2,56 +2,49 @@ import { useEffect, useRef, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { authApi } from '../api/auth';
 import { useCurrentUser } from '../auth/AuthContext';
-import { useMeasurementsAccess } from '../hooks/useMeasurementsAccess';
 import styles from './AppLayout.module.css';
 
-/* Навигация — одна строка: «Закупки › Проекты · Поставщики · … │ Замеры».
-   Подразделы закупок видны, пока открыт раздел закупок; в «Замерах» строка
-   сворачивается до «Закупки  Замеры». «Пользователи» — не раздел, а администрирование: пункт живёт в
-   выпадающем меню под именем пользователя.
-
-   Права по ролям — ADR-0055 (поверх ADR-0024 §4). Сотрудник ведёт проекты,
-   поставщиков (включая импорт прайс-листа со страницы поставщика),
-   материалы и шаблоны. Сводная матрица «Цены», справочник категорий и
-   пользователи — только admin: пункт скрывается полностью, а прямой
-   переход на адрес отсекает RequireAdmin в App.tsx. Порядок пунктов один
-   для обеих ролей, у employee просто нет adminOnly. */
 const PROCUREMENT_NAV_ITEMS = [
-  { to: '/projects', label: 'Проекты', adminOnly: false },
-  { to: '/suppliers', label: 'Поставщики', adminOnly: false },
-  { to: '/materials', label: 'Материалы', adminOnly: false },
-  { to: '/prices', label: 'Цены', adminOnly: true },
-  { to: '/categories', label: 'Категории', adminOnly: true },
-  { to: '/project-templates', label: 'Шаблоны', adminOnly: false },
+  { to: '/projects', label: 'Проекты' },
+  { to: '/suppliers', label: 'Поставщики' },
+  { to: '/materials', label: 'Материалы' },
+  { to: '/prices', label: 'Цены' },
+  { to: '/categories', label: 'Категории' },
+  { to: '/project-templates', label: 'Шаблоны' },
 ];
 
-const USER_MENU_ITEMS = [{ to: '/users', label: 'Пользователи', adminOnly: true }];
+const USER_MENU_ITEMS = [{ to: '/users', label: 'Пользователи' }];
 
-/* «Замеры» — только admin (ADR-0055). Пункт по-прежнему показывается по
-   ответу /measurements/access, а не по роли: так он скрыт и при выключенном
-   модуле (MEASUREMENTS_ENABLED=false). Любая ошибка — пункт скрыт. */
 const MEASUREMENTS_PATH = '/measurements';
+const GANTT_PATH = '/gantt';
 
 function isUnder(pathname: string, prefix: string): boolean {
   return pathname === prefix || pathname.startsWith(`${prefix}/`);
 }
 
-/* Всё, что не «Замеры» и не пункты меню пользователя, — раздел закупок:
+/* Всё, что не «Замеры», не «Гант» и не пункты меню пользователя, — раздел закупок:
    проекты, ордера, импорты прайсов и т.д. */
 function isProcurementPath(pathname: string): boolean {
-  if (isUnder(pathname, MEASUREMENTS_PATH)) return false;
+  if (
+    isUnder(pathname, '/installation') ||
+    isUnder(pathname, MEASUREMENTS_PATH) ||
+    isUnder(pathname, GANTT_PATH)
+  )
+    return false;
   return !USER_MENU_ITEMS.some((item) => isUnder(pathname, item.to));
 }
 
 export function AppLayout() {
   const user = useCurrentUser();
   const navigate = useNavigate();
-  const { pathname } = useLocation();
-  const hasMeasurementsAccess = useMeasurementsAccess();
-  const allowed = <T extends { adminOnly: boolean }>(item: T) => user.role === 'admin' || !item.adminOnly;
-  const procurementItems = PROCUREMENT_NAV_ITEMS.filter(allowed);
-  const userMenuItems = USER_MENU_ITEMS.filter(allowed);
-  const inProcurement = isProcurementPath(pathname);
+  const { pathname, search } = useLocation();
+  const modules = user.modules ?? [];
+  const hasMeasurementsAccess = modules.includes('measurements');
+  const hasGanttAccess = modules.includes('gantt');
+  const inGantt = hasGanttAccess && isUnder(pathname, GANTT_PATH);
+  const inInstallation = isUnder(pathname, '/installation');
+  const userMenuItems = modules.includes('users') ? USER_MENU_ITEMS : [];
+  const inProcurement = modules.includes('procurement') && isProcurementPath(pathname);
 
   const [menuOpen, setMenuOpen] = useState(false);
   const userBlockRef = useRef<HTMLDivElement>(null);
@@ -97,20 +90,22 @@ export function AppLayout() {
         </div>
         <div className={styles.divider} />
         <nav className={styles.nav} aria-label="Разделы">
-          <Link
-            to="/projects"
-            className={inProcurement ? styles.navItemActive : styles.navItem}
-            aria-current={inProcurement ? 'page' : undefined}
-          >
-            Закупки
-          </Link>
+          {modules.includes('procurement') && (
+            <Link
+              to="/projects"
+              className={inProcurement ? styles.navItemActive : styles.navItem}
+              aria-current={inProcurement ? 'page' : undefined}
+            >
+              Закупки
+            </Link>
+          )}
           {inProcurement && (
             <>
               <span className={styles.crumbSeparator} aria-hidden="true">
                 ›
               </span>
               <nav className={styles.subnav} aria-label="Закупки">
-                {procurementItems.map((item) => (
+                {PROCUREMENT_NAV_ITEMS.map((item) => (
                   <NavLink
                     key={item.to}
                     to={item.to}
@@ -131,6 +126,77 @@ export function AppLayout() {
               >
                 Замеры
               </NavLink>
+            </>
+          )}
+          {hasGanttAccess && (
+            <>
+              {inProcurement && !hasMeasurementsAccess && (
+                <span className={styles.sectionDivider} aria-hidden="true" />
+              )}
+              <NavLink
+                to={GANTT_PATH}
+                className={({ isActive }) => (isActive ? styles.navItemActive : styles.navItem)}
+              >
+                Гант
+              </NavLink>
+              {inGantt && (
+                <span className={styles.crumbSeparator} aria-hidden="true">
+                  ›
+                </span>
+              )}
+              {inGantt && (
+                <nav className={styles.subnav} aria-label="Гант">
+                  {[
+                    { to: '/gantt', label: 'График' },
+                    { to: '/gantt/problems', label: 'Проблемы' },
+                    { to: '/gantt/crews', label: 'Бригады' },
+                    { to: '/gantt/settings', label: 'Настройки' },
+                  ].map((item) => (
+                    <NavLink
+                      key={item.to}
+                      end
+                      to={item.to}
+                      className={({ isActive }) => (isActive ? styles.subnavItemActive : styles.subnavItem)}
+                    >
+                      {item.label}
+                    </NavLink>
+                  ))}
+                </nav>
+              )}
+            </>
+          )}
+          {modules.includes('installation') && (
+            <>
+              {(inGantt || inInstallation) && <span className={styles.sectionDivider} aria-hidden="true" />}
+              <NavLink
+                to="/installation"
+                className={({ isActive }) => (isActive ? styles.navItemActive : styles.navItem)}
+              >
+                Аналитика монтажа
+              </NavLink>
+              {inInstallation && (
+                <span className={styles.crumbSeparator} aria-hidden="true">
+                  ›
+                </span>
+              )}
+              {inInstallation && (
+                <nav className={styles.subnav} aria-label="Аналитика монтажа">
+                  {[
+                    ['', 'Дашборд'],
+                    ['/projects', 'Проекты'],
+                    ['/data', 'Data'],
+                  ].map(([path, label]) => (
+                    <NavLink
+                      end
+                      key={path}
+                      to={'/installation' + path + search}
+                      className={({ isActive }) => (isActive ? styles.subnavItemActive : styles.subnavItem)}
+                    >
+                      {label}
+                    </NavLink>
+                  ))}
+                </nav>
+              )}
             </>
           )}
         </nav>

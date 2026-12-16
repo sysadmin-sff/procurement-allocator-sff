@@ -5,6 +5,27 @@
   background: var(--color-app-bg);
 }
 
+@media (max-width: 880px) {
+  .shell .topbar {
+    flex-wrap: wrap;
+    gap: 10px;
+    padding: 10px 14px;
+  }
+  .shell .nav {
+    order: 3;
+    width: 100%;
+    gap: 10px;
+  }
+  .shell .subnav {
+    gap: 10px;
+  }
+  .shell .userInfo {
+    display: none;
+  }
+  .shell .logo {
+    height: 21px;
+  }
+}
 .topbar {
   display: flex;
   align-items: center;
@@ -32,6 +53,9 @@
 }
 
 .nav {
+  min-width: 0;
+  flex-wrap: wrap;
+  row-gap: 8px;
   display: flex;
   align-items: center;
   gap: var(--space-9);
@@ -64,6 +88,7 @@
 
 /* Подразделы закупок — та же строка, чуть мельче раздела. */
 .subnav {
+  flex-wrap: wrap;
   display: flex;
   align-items: center;
   gap: var(--space-7);
@@ -95,6 +120,7 @@
 }
 
 .content {
+  min-width: 0;
   flex: 1;
   display: flex;
   flex-direction: column;

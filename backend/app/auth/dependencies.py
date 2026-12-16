@@ -1,3 +1,4 @@
+import os
 import secrets
 from collections.abc import Callable
 
@@ -49,8 +50,39 @@ def get_current_user(request: Request, db: Session = Depends(get_db)) -> User:
 
 def require_role(role: str) -> Callable[[User], User]:
     def _dependency(user: User = Depends(get_current_user)) -> User:
-        if user.role != role:
+        if user.effective_role not in (role, "superadmin"):
             raise HTTPException(status_code=403, detail="Insufficient permissions")
         return user
 
     return _dependency
+
+
+MODULE_ROLES = {
+    "procurement": {"admin", "employee"},
+    "users": {"admin"},
+    "measurements": {"admin", "accountant"},
+    "installation": {"admin", "accountant"},
+    "gantt": {"admin", "project_manager"},
+}
+
+
+def can_access(user: User, module: str) -> bool:
+    if not user.is_active:
+        return False
+    if user.effective_role == "superadmin":
+        return True
+    if module in {"installation", "gantt"} and os.getenv(module.upper() + "_PUBLISHED") != "1":
+        return False
+    return user.effective_role in MODULE_ROLES[module]
+
+
+def require_module(module: str) -> Callable[[User], User]:
+    def check(user: User = Depends(get_current_user)) -> User:
+        if not can_access(user, module):
+            raise HTTPException(status_code=403, detail="Insufficient permissions")
+        return user
+
+    return check
+
+
+require_procurement = require_module("procurement")

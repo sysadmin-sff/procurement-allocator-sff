@@ -10,6 +10,7 @@ type Status = 'loading' | 'authenticated' | 'unauthenticated';
  * Resolves GET /auth/me once on mount; 401 redirects to /login, success
  * makes the user available to descendants via AuthContext. */
 export function RequireAuth({ children }: { children: React.ReactNode }) {
+  const [attempt, setAttempt] = useState(0);
   const [status, setStatus] = useState<Status>('loading');
   const [user, setUser] = useState<CurrentUser | null>(null);
 
@@ -29,7 +30,7 @@ export function RequireAuth({ children }: { children: React.ReactNode }) {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [attempt]);
 
   if (status === 'loading') {
     return <div>Загрузка…</div>;
@@ -37,6 +38,20 @@ export function RequireAuth({ children }: { children: React.ReactNode }) {
 
   if (status === 'unauthenticated' || user == null) {
     return <Navigate to="/login" replace />;
+  }
+
+  if (!Array.isArray(user.modules)) {
+    return (
+      <div role="alert">
+        <p>Сервер не передал список доступных разделов.</p>
+        <button type="button" onClick={() => {
+          setStatus('loading');
+          setAttempt((value) => value + 1);
+        }}>
+          Повторить
+        </button>
+      </div>
+    );
   }
 
   return <AuthContext.Provider value={user}>{children}</AuthContext.Provider>;

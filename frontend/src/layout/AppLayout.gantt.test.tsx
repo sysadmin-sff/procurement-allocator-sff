@@ -1,0 +1,55 @@
+import { render, screen } from '@testing-library/react';
+import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { describe, expect, it } from 'vitest';
+import { AppLayout } from './AppLayout';
+import { AuthContext } from '../auth/AuthContext';
+import type { CurrentUser } from '../api/types';
+
+const employee: CurrentUser = {
+  id: 'u1',
+  email: 'jane@screen-factory-florida.com',
+  name: 'Jane Doe',
+  role: 'employee',
+};
+
+function renderLayout(path = '/projects', user = employee) {
+  return render(
+    <MemoryRouter initialEntries={[path]}>
+      <AuthContext.Provider value={user}>
+        <Routes>
+          <Route element={<AppLayout />}>
+            <Route path="/projects" element={<div>Список проектов</div>} />
+            <Route path="/gantt" element={<div>Экран Ганта</div>} />
+          </Route>
+        </Routes>
+      </AuthContext.Provider>
+    </MemoryRouter>,
+  );
+}
+
+describe('AppLayout — Гант', () => {
+  it('shows published sections in order', () => {
+    renderLayout('/projects', { ...employee, role: 'admin', modules: ['procurement', 'measurements', 'gantt'] });
+    const link = screen.getByRole('link', { name: 'Гант' });
+    const measurements = screen.getByRole('link', { name: 'Замеры' });
+    expect(measurements.compareDocumentPosition(link) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it('hides unpublished modules from admins', () => {
+    renderLayout('/projects', { ...employee, role: 'admin', modules: ['procurement', 'users'] });
+    expect(screen.queryByRole('link', {name: 'Гант'})).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', {name: /Аналитика/})).not.toBeInTheDocument();
+  });
+
+  it('shows only Gantt and its settings for a project manager', async () => {
+    renderLayout('/gantt', { ...employee, role: 'project_manager', modules: ['gantt'] });
+    expect(screen.queryByRole('link', { name: 'Закупки' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Замеры' })).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Настройки' })).toBeInTheDocument();
+    await screen.findByRole('link', { name: 'Гант' });
+    const subnav = screen.getByRole('navigation', { name: 'Гант' });
+    expect(subnav.previousElementSibling).toHaveTextContent('›');
+    expect(screen.getByRole('link', { name: 'График' })).toHaveAttribute('aria-current', 'page');
+    expect(screen.queryByRole('navigation', { name: 'Закупки' })).not.toBeInTheDocument();
+  });
+});

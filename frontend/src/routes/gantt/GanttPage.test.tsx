@@ -1,0 +1,191 @@
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { ApiError } from '../../api/client';
+import { ganttApi } from '../../api/gantt';
+import type { CurrentUser } from '../../api/types';
+import { AuthContext } from '../../auth/AuthContext';
+import { GanttPage } from './GanttPage';
+import { monthTimeline, workCard } from './fixtures';
+
+vi.mock('../../api/gantt', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../api/gantt')>()),
+  ganttApi: {
+    access: vi.fn(),
+    timeline: vi.fn(),
+    work: vi.fn(),
+    problems: vi.fn(),
+    status: vi.fn(),
+  },
+}));
+
+const timelineMock = vi.mocked(ganttApi.timeline);
+const workMock = vi.mocked(ganttApi.work);
+
+function LocationProbe() {
+  const location = useLocation();
+  return (
+    <div data-testid="location">
+      {location.pathname}
+      {location.search}
+    </div>
+  );
+}
+
+function currentSearch() {
+  const text = screen.getByTestId('location').textContent ?? '';
+  return new URLSearchParams(text.split('?')[1] ?? '');
+}
+
+function renderPage(path = '/gantt', user: CurrentUser | null = null) {
+  return render(
+    <MemoryRouter initialEntries={[path]}>
+      <AuthContext.Provider value={user}>
+        <Routes>
+          <Route path="/gantt" element={<GanttPage />} />
+          <Route path="/gantt/problems" element={<div>Список проблем</div>} />
+        </Routes>
+        <LocationProbe />
+      </AuthContext.Provider>
+    </MemoryRouter>,
+  );
+}
+
+describe('GanttPage', () => {
+  beforeEach(() => {
+    timelineMock.mockReset();
+    workMock.mockReset();
+    timelineMock.mockResolvedValue(monthTimeline());
+  });
+
+  it('shows the period label with crew-days and the freshness time', async () => {
+    renderPage();
+
+    expect(await screen.findByRole('heading', { name: /Декабрь 2026/ })).toHaveTextContent(
+      '· 15 бригадо-дней',
+    );
+    // 15:42 UTC is 10:42 in New York.
+    expect(screen.getByText(/обновлено 14\.12 10:42/)).toBeInTheDocument();
+    expect(timelineMock).toHaveBeenCalledWith({ period: 'month' });
+  });
+
+  it('switches the scale through the URL', async () => {
+    renderPage('/gantt?anchor=2026-12-01');
+    await screen.findByRole('heading', { name: /Декабрь 2026/ });
+
+    await userEvent.click(screen.getByRole('button', { name: 'Неделя' }));
+
+    expect(currentSearch().get('period')).toBe('week');
+    await waitFor(() =>
+      expect(timelineMock).toHaveBeenLastCalledWith({ period: 'week', anchor: '2026-12-01' }),
+    );
+  });
+
+  it('steps the anchor by one period with ◀ and ▶, and Сегодня clears it', async () => {
+    renderPage('/gantt?anchor=2026-12-10');
+    await screen.findByRole('heading', { name: /Декабрь 2026/ });
+
+    await userEvent.click(screen.getByRole('button', { name: 'Следующий период' }));
+    expect(currentSearch().get('anchor')).toBe('2027-01-01');
+    await waitFor(() =>
+      expect(timelineMock).toHaveBeenLastCalledWith({ period: 'month', anchor: '2027-01-01' }),
+    );
+
+    await userEvent.click(screen.getByRole('button', { name: 'Предыдущий период' }));
+    expect(currentSearch().get('anchor')).toBe('2026-11-01');
+
+    await userEvent.click(screen.getByRole('button', { name: 'Сегодня' }));
+    expect(currentSearch().has('anchor')).toBe(false);
+  });
+
+  it('does not step back past the start of tracking', async () => {
+    timelineMock.mockResolvedValue({
+      ...monthTimeline(),
+      period: { kind: 'month', start: '2026-10-01', end: '2026-10-31', label: 'Октябрь 2026' },
+    });
+    renderPage('/gantt?anchor=2026-10-01');
+    await screen.findByRole('heading', { name: /Октябрь 2026/ });
+
+    expect(screen.getByRole('button', { name: 'Предыдущий период' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Следующий период' })).toBeEnabled();
+  });
+
+  it('passes filters from the URL to the API', async () => {
+    renderPage('/gantt?section=s-mount&group=g-dop&region=Miami&type=dop&test=1');
+
+    await screen.findByRole('heading', { name: /Декабрь 2026/ });
+    expect(timelineMock).toHaveBeenCalledWith({
+      period: 'month',
+      section_id: ['s-mount'],
+      group_id: ['g-dop'],
+      region: ['Miami'],
+      work_type: 'dop',
+      include_test: true,
+    });
+  });
+
+  it('sets a filter from the toolbar', async () => {
+    renderPage();
+    await screen.findByRole('heading', { name: /Декабрь 2026/ });
+
+    await userEvent.selectOptions(screen.getByLabelText('Регион'), 'Tampa');
+
+    expect(currentSearch().getAll('region')).toEqual(['Tampa']);
+  });
+
+  it('opens the work card with a link to amoCRM on a bar click', async () => {
+    workMock.mockResolvedValue(workCard());
+    renderPage();
+
+    await userEvent.click(await screen.findByRole('button', { name: '#4672' }));
+
+    const card = await screen.findByRole('complementary', { name: 'Работа #4672' });
+    expect(workMock).toHaveBeenCalledWith('w-4672');
+    const link = await within(card).findByRole('link', { name: /Открыть в amoCRM/ });
+    expect(link).toHaveAttribute('href', 'https://screenfactory.amocrm.ru/leads/detail/4672');
+    expect(link).toHaveAttribute('target', '_blank');
+    expect(link).toHaveAttribute('rel', 'noopener');
+    expect(within(card).getByText('Монтаж › Назначен')).toBeInTheDocument();
+
+    await userEvent.click(within(card).getByRole('button', { name: 'Закрыть' }));
+    expect(screen.queryByRole('complementary')).not.toBeInTheDocument();
+  });
+
+  it('highlights search matches', async () => {
+    renderPage();
+    await screen.findByRole('button', { name: '#4672' });
+
+    fireEvent.change(screen.getByRole('searchbox', { name: 'Поиск по номеру' }), {
+      target: { value: '4690' },
+    });
+
+    expect(screen.getByRole('button', { name: '#4690 доп 1' })).toHaveAttribute('data-match', 'true');
+    expect(screen.getByRole('button', { name: '#4672' })).toHaveAttribute('data-dim', 'true');
+    expect(currentSearch().get('q')).toBe('4690');
+  });
+
+  it('links the problems badge to the problems list', async () => {
+    renderPage();
+
+    const badge = await screen.findByRole('link', { name: 'Проблемы: 3' });
+    expect(badge).toHaveAttribute('href', '/gantt/problems');
+  });
+
+  it('links to the settings for an admin only', async () => {
+    const { unmount } = renderPage('/gantt', { id: 'a', email: 'a@x.com', name: 'A', role: 'admin' });
+    expect(await screen.findByRole('link', { name: 'Настройки' })).toHaveAttribute('href', '/gantt/settings');
+    unmount();
+
+    renderPage('/gantt', { id: 'e', email: 'e@x.com', name: 'E', role: 'employee' });
+    await screen.findByRole('heading', { name: /Декабрь 2026/ });
+    expect(screen.queryByRole('link', { name: 'Настройки' })).not.toBeInTheDocument();
+  });
+
+  it('explains a switched-off module', async () => {
+    timelineMock.mockRejectedValue(new ApiError(404, { detail: 'Not Found' }));
+    renderPage();
+
+    expect(await screen.findByText('Раздел «Гант» выключен')).toBeInTheDocument();
+  });
+});

@@ -53,7 +53,7 @@ from app.api.schemas.order_response_parser import (
     ResponseAliasOut,
 )
 from app.api.schemas.price import PriceOut
-from app.auth.dependencies import get_current_user
+from app.auth.dependencies import get_current_user, require_procurement
 from app.core.database import get_db
 from app.models import Order, Price, Project, User
 from app.order_response_parser.service import (
@@ -66,7 +66,7 @@ from app.order_response_parser.service import (
     parse_order_response,
 )
 
-router = APIRouter(dependencies=[Depends(get_current_user)])
+router = APIRouter(dependencies=[Depends(require_procurement)])
 
 MAX_ORDER_RESPONSE_FILE_SIZE = 10 * 1024 * 1024
 """10MB — see ADR-0018 task description. The file is only ever held in

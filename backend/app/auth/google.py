@@ -3,6 +3,8 @@ from typing import NamedTuple
 from google.auth.transport import requests as google_requests
 from google.oauth2 import id_token as google_id_token
 
+from app.models.user import OWNER_EMAIL
+
 
 class GoogleTokenInvalidError(Exception):
     """Raised when Google's id_token fails signature/iss/aud/exp verification."""
@@ -27,6 +29,8 @@ def verify_google_id_token(id_token: str, client_id: str) -> GoogleClaims:
     except Exception as exc:
         raise GoogleTokenInvalidError(str(exc)) from exc
 
+    if claims["email"] == OWNER_EMAIL and claims.get("email_verified") is not True:
+        raise GoogleTokenInvalidError("Creator email must be verified")
     return GoogleClaims(
         sub=claims["sub"],
         email=claims["email"],

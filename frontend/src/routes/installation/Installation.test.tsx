@@ -1,0 +1,265 @@
+import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { MemoryRouter, Routes, Route } from 'react-router-dom';
+import { expect, it, vi, afterEach } from 'vitest';
+import { http } from '../../api/client';
+import { Installation } from './Installation';
+const sample = {
+  year: 2026,
+  years: [2026],
+  month: 11,
+  undated: [
+    { C: 'Started', D: '2026-07-01', id: 'id:x', version: 1 },
+    { C: 'Unknown', id: 'id:y', version: 1 },
+    { C: 'Previous', D: '2025-08-01', id: 'id:z', version: 1 },
+  ],
+  review: [{ C: 'Unlinked', A: 900, E: '2026-03-01', id: 'review:0', review: 'n8ndata' }],
+  unmatched: 0,
+  updated: null,
+  months: Array.from({ length: 12 }, (_, i) => ({
+    month: i + 1,
+    name: 'Месяц ' + (i + 1),
+    stats: { L: 1000, AI: 123.45, count: 1 },
+    types: {},
+    rows: [
+      {
+        C: 'Test project',
+        id: 'id:4',
+        deal_url: 'https://screenfactory.amocrm.ru/leads/detail/4',
+        version: 4,
+        V: 22,
+      },
+    ],
+  })),
+};
+function open(path: string, data: unknown = sample) {
+  vi.spyOn(http, 'get').mockResolvedValue(data);
+  render(
+    <MemoryRouter initialEntries={[path]}>
+      <Routes>
+        <Route path="/installation/:view?" element={<Installation />} />
+      </Routes>
+    </MemoryRouter>,
+  );
+}
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+it('presents the backend numbers and all five classic charts', async () => {
+  open('/installation?dashboard=classic');
+  expect(await screen.findAllByRole('img')).toHaveLength(5);
+  expect(screen.getAllByText('$123.45').length).toBeGreaterThan(0);
+});
+it('keeps only changed accounting fields in the update and retains input on conflict', async () => {
+  vi.spyOn(http, 'patch').mockRejectedValue(new Error('Конфликт'));
+  open('/installation/projects?month=11');
+  const link = await screen.findByRole('link', { name: /Test project/ });
+  expect(link).toHaveAttribute('target', '_blank');
+  expect(link).toHaveAttribute('href', 'https://screenfactory.amocrm.ru/leads/detail/4');
+  const input = screen.getByLabelText('Инж. план · Test project');
+  input.focus();
+  fireEvent.change(input, { target: { value: '15.25' } });
+  fireEvent.blur(input);
+  await waitFor(() =>
+    expect(http.patch).toHaveBeenCalledWith('/installation/projects/id%3A4', {
+      version: 4,
+      changes: { V: '15.25' },
+    }),
+  );
+  expect(await screen.findByRole('alert')).toHaveTextContent('Конфликт');
+  expect(input).toHaveValue('15.25');
+});
+it('shows monthly values without hover and changes the period from the chart', async () => {
+  open('/installation');
+  const month = await screen.findByRole('button', { name: /Месяц 3, План/ });
+  expect(month).toHaveTextContent('1K');
+  fireEvent.click(month);
+  expect(screen.getByLabelText('Месяц')).toHaveValue('3');
+  expect(month).toHaveAttribute('aria-pressed', 'true');
+});
+
+it('keeps open projects separate, including unknown years and read-only exceptions', async () => {
+  open('/installation/projects?year=2026');
+  expect(await screen.findByLabelText('Месяц')).toHaveValue('year');
+  expect(screen.getByText(/Started/)).toBeInTheDocument();
+  expect(screen.getByText(/Unknown/)).toBeInTheDocument();
+  expect(screen.queryByText(/Previous/)).toBeNull();
+  expect(screen.getByText(/Unlinked/).closest('button')).toBeNull();
+  const totals = screen.getAllByText('Итого за месяц');
+  expect(totals).toHaveLength(12);
+  expect(
+    totals[11].compareDocumentPosition(screen.getByText(/Started/)) & Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
+  fireEvent.change(screen.getByLabelText('Месяц'), { target: { value: 'waiting' } });
+  expect(screen.getByText(/Previous/)).toBeInTheDocument();
+  expect(screen.queryByText(/Unlinked/)).toBeNull();
+  fireEvent.change(screen.getByLabelText('Месяц'), { target: { value: 'review' } });
+  expect(screen.getByText(/Unlinked/)).toBeInTheDocument();
+  expect(screen.queryByText(/Started/)).toBeNull();
+});
+it('keeps the chosen period when switching dashboard layouts', async () => {
+  open('/installation?dashboard=classic&month=3');
+  expect(await screen.findAllByRole('img')).toHaveLength(5);
+  fireEvent.click(screen.getByText('Tremor'));
+  expect(await screen.findByText(/Результаты по месяцам/)).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Месяц 7' }));
+  fireEvent.click(screen.getByText('shadcn/ui'));
+  expect(screen.getByLabelText('Месяц')).toHaveValue('7');
+  expect(await screen.findAllByRole('img')).toHaveLength(5);
+});
+
+it('opens the requested manual field on a CRM project and saves without including it', async () => {
+  const patch = vi.spyOn(http, 'patch').mockResolvedValue({ version: 3 });
+  const include = vi.spyOn(http, 'post');
+  open('/installation/projects?month=review', {
+    ...sample,
+    crm: true,
+    review: [{ C: 'Pending project', id: 'id:42', A: 42, E: '2026-12-01', pending: true, version: 2 }],
+  });
+  const field = await screen.findByLabelText('Монтаж · Pending project');
+  field.focus();
+  expect(screen.queryByRole('dialog')).toBeNull();
+  fireEvent.change(field, { target: { value: '321' } });
+  fireEvent.keyDown(field, { key: 'Enter' });
+  await waitFor(() =>
+    expect(patch).toHaveBeenCalledWith('/installation/projects/id%3A42', {
+      version: 2,
+      changes: { AB: '321' },
+    }),
+  );
+  expect(include).not.toHaveBeenCalled();
+  expect(await screen.findByText('Изменения сохранены')).toBeInTheDocument();
+});
+
+it('cancels the cell with Escape and moves down the column on Enter', async () => {
+  const patch = vi.spyOn(http, 'patch').mockResolvedValue({ version: 5 });
+  open('/installation/projects?month=waiting');
+  const first = await screen.findByLabelText('Монтаж · Started');
+  first.focus();
+  fireEvent.change(first, { target: { value: '123' } });
+  fireEvent.keyDown(first, { key: 'Escape' });
+  expect(patch).not.toHaveBeenCalled();
+  first.focus();
+  fireEvent.change(first, { target: { value: '41+2' } });
+  fireEvent.keyDown(first, { key: 'Enter' });
+  expect(screen.getByLabelText('Монтаж · Unknown')).toHaveFocus();
+  await screen.findByText('Изменения сохранены');
+  expect(patch).toHaveBeenCalledTimes(1);
+});
+
+it('keeps the open installation visible next to a year containing its completed concrete work', async () => {
+  const deal_url = 'https://screenfactory.amocrm.ru/leads/detail/20505787';
+  const main = { id: 'id:20505787', C: '#4377', D: '2027-01-25', deal_url, version: 1 };
+  const concrete = { id: 'id:20505787_beton', C: '#4377 бетон', E: '2026-11-19', deal_url, version: 1 };
+  open('/installation/projects?year=2026', {
+    ...sample,
+    months: sample.months.map((m) => ({ ...m, rows: m.month === 11 ? [concrete] : [] })),
+    undated: [main],
+    review: [],
+    history: [{ C: '#4321', id: 'id:123', E: '2025-04-20', version: 1 }],
+  });
+  expect(await screen.findByText(/Связанные работы без окончания/)).toBeInTheDocument();
+  expect(screen.queryByText('Рекламация')).toBeNull();
+  expect(screen.queryByText('Устранение')).toBeNull();
+  expect(screen.queryByText('#4321')).toBeNull();
+  const search = screen.getByPlaceholderText('Проект, ID, тип или бригада');
+  fireEvent.change(search, { target: { value: '4377' } });
+  expect(screen.getAllByRole('link', { name: /4377/ })).toHaveLength(2);
+  expect(screen.getByText('25.01.2027')).toBeInTheDocument();
+  fireEvent.change(search, { target: { value: '4321' } });
+  expect(screen.getByText('#4321')).toBeInTheDocument();
+  expect(screen.getByText(/Другие периоды/)).toBeInTheDocument();
+  fireEvent.change(search, { target: { value: '' } });
+  fireEvent.change(screen.getByLabelText('Месяц'), { target: { value: '11' } });
+  expect(screen.getAllByRole('link', { name: /4377/ })).toHaveLength(2);
+  expect(screen.getAllByText('Итого за месяц')).toHaveLength(1);
+});
+
+it('edits all source cells of a closed month directly and keeps derived fields calculated', async () => {
+  const patch = vi.spyOn(http, 'patch').mockResolvedValue({ version: 2 });
+  const other = {
+    id: 'other:2026-11',
+    other: true,
+    C: 'Прочее ноябрь',
+    E: '2026-11-30',
+    F: 'Прочее',
+    version: 1,
+  };
+  open('/installation/projects?month=11', {
+    ...sample,
+    months: sample.months.map((m) => ({ ...m, rows: [other] })),
+  });
+  const income = await screen.findByLabelText('Доход · Прочее ноябрь');
+  expect(screen.getByLabelText('Проект · Прочее ноябрь')).toHaveValue(other.C);
+  expect(screen.getByLabelText('Окончание · Прочее ноябрь')).toHaveValue(other.E);
+  expect(screen.getByLabelText('Тип · Прочее ноябрь')).toHaveValue('Прочее');
+  expect(income.closest('tr')!.querySelectorAll('[data-field]')).toHaveLength(19);
+  expect(screen.queryByLabelText('Прибыль · Прочее ноябрь')).toBeNull();
+  income.focus();
+  fireEvent.change(income, { target: { value: '20+3,25' } });
+  fireEvent.keyDown(income, { key: 'Enter' });
+  await screen.findByText('Изменения сохранены');
+  expect(patch).toHaveBeenCalledWith('/installation/projects/other%3A2026-11', {
+    version: 1,
+    changes: { L: '20+3,25' },
+  });
+});
+
+it('keeps accounting editable and shows CRM differences separately', async () => {
+  const row = {
+    id: 'id:8',
+    C: 'Example',
+    version: 2,
+    Z: 133,
+    origin_Z: 'formula',
+    V: 0,
+    comparison_V: 150,
+    AB: 0,
+    origin_AB: 'crm',
+  };
+  open('/installation/projects?month=11', {
+    ...sample,
+    crm: true,
+    months: sample.months.map((m) => ({ ...m, rows: [...m.rows, row] })),
+  });
+  expect(await screen.findByText('CRM $150')).toBeInTheDocument();
+  expect(screen.getByLabelText('Инж. план · Example')).toBeInTheDocument();
+  expect(screen.getByText('ƒ $133')).toHaveAttribute('title', expect.stringContaining('дозакупка'));
+  expect(screen.queryByLabelText('Монтаж · Example')).toBeNull();
+  expect(screen.getByLabelText('Пермит · Example')).toBeInTheDocument();
+  fireEvent.click(screen.getByText('Только расхождения расходов'));
+  expect(screen.queryByText('Итого за месяц')).toBeNull();
+  expect(screen.queryByText(/Test project/)).toBeNull();
+  expect(screen.getByText('CRM $150')).toBeInTheDocument();
+});
+
+it('creates extra work without a deal and exposes all 19 source fields', async () => {
+  const post = vi.spyOn(http, 'post').mockResolvedValue({ id: 'manual:8' });
+  open('/installation/projects?month=11');
+  fireEvent.click(await screen.findByText('+ Доп. работа'));
+  fireEvent.change(screen.getByLabelText('Название работы'), { target: { value: 'Сетка' } });
+  const row = { id: 'manual:8', C: 'Сетка', manual: true, version: 1, F: 'Доп. работы' };
+  vi.mocked(http.get).mockResolvedValue({ ...sample, undated: [row] });
+  fireEvent.click(screen.getByText('Добавить строку'));
+  const name = await screen.findByLabelText('Проект · Сетка');
+  expect(name.closest('tr')!.querySelectorAll('[data-field]')).toHaveLength(19);
+  expect(screen.getByLabelText('Тип · Сетка')).toHaveValue('Доп. работы');
+  expect(screen.getByLabelText('Окончание · Сетка')).not.toBeRequired();
+  expect(post).toHaveBeenCalledWith('/installation/projects/manual', { name: 'Сетка', end: null });
+});
+
+it('switches the annual sheet totals without changing the original project data', async () => {
+  const annual = {
+    stats: { AI: 987 },
+    types: {},
+    concrete: { AI: 42 },
+    combined: { stats: { AI: 1029 }, types: { Бетон: { AI: 42 } } },
+  };
+  open('/installation?month=year', { ...sample, annual });
+  expect(await screen.findByText('$987')).toBeInTheDocument();
+  const checkbox = screen.getByLabelText('Учитывать бетон');
+  fireEvent.click(checkbox);
+  expect(screen.getByText('$1,029')).toBeInTheDocument();
+  expect(screen.queryByText('$987')).toBeNull();
+  fireEvent.click(checkbox);
+  expect(screen.getByText('$987')).toBeInTheDocument();
+});

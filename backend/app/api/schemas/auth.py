@@ -8,5 +8,6 @@ class MeOut(BaseModel):
     email: str
     name: str | None
     role: str
+    modules: list[str]
 
     model_config = {"from_attributes": True}

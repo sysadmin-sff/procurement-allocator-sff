@@ -1,0 +1,580 @@
+from datetime import date
+
+import pytest
+from fastapi import HTTPException
+from sqlalchemy import text
+
+from app.core.database import SessionLocal
+from app.installation.report import closed_months, report, review_rows
+from app.installation.router import Edit, edit, ensure_months, get_report, validate
+from app.installation.snapshot import save
+
+
+def test_year_boundary():
+    rows = list(closed_months(date(2023, 12, 31), date(2024, 3, 1)))
+    assert [r[1]["E"] for r in rows] == ["2023-12-31", "2024-01-31", "2024-02-29"]
+    assert rows[0][1]["C"] == "Прочее декабрь"
+
+
+def test_report():
+    source = {
+        "C": "1",
+        "E": "2026-11-12",
+        "F": "Repair",
+        "L": 100,
+        "Q": 30,
+        "T": 8,
+        "AB": 5,
+        "AD": 50,
+    }
+    rows = [
+        dict(id="id:1", source=source, edits={"AB": 10}, version=1),
+        dict(
+            id="other:2026-11",
+            source={"C": "Прочее", "E": "2026-11-30", "Z": 1.15},
+            edits={},
+            version=1,
+        ),
+    ]
+    month = report(rows, 2026, [200] * 12)["months"][10]
+    assert month["stats"]["count"] == 1
+    assert month["stats"]["AI"] == 88.85
+    assert month["stats"]["progress"] == 50
+    assert month["rows"][0]["H"] is None
+    assert month["rows"][0]["U"] == 22
+    assert month["rows"][-1]["other"]
+
+
+@pytest.mark.parametrize(
+    "changes", [{"L": "1"}, {"AB": "NaN"}, {"C": "a"}, {"Z": "0.005"}, {"AI": "2"}]
+)
+def test_reject(changes):
+    with pytest.raises(HTTPException):
+        validate(changes, False)
+
+
+def test_reimport_move_and_conflict():
+    with SessionLocal() as db:
+        try:
+            data = {"id:1": {"C": "1", "E": "2024-12-10", "L": 100}}
+            save(db, data, 2024, [0] * 12, {"unlinked": [], "feed": [], "incomplete": []})
+            for _ in range(2):
+                ensure_months(db, date(2025, 1, 1))
+            assert db.scalar(text("SELECT count(*) FROM installation_rows")) == 2
+            change = Edit(version=1, changes={"Z": "10,05"})
+            edit("id:1", change, db)
+            with pytest.raises(HTTPException) as err:
+                edit("id:1", change, db)
+            assert err.value.status_code == 409
+            data["id:1"]["E"] = "2025-01-05"
+            save(db, data, 2024, [0] * 12, {"unlinked": [], "feed": [], "incomplete": []})
+            assert get_report(2024, db)["months"][-1]["stats"]["count"] == 0
+            assert get_report(2025, db)["months"][0]["stats"]["AI"] == 89.95
+            from io import BytesIO
+
+            from openpyxl import load_workbook
+
+            from app.installation.router import export_xlsx
+
+            result = export_xlsx(db)
+            assert "no-store" in result.headers["Cache-Control"]
+            exported = load_workbook(BytesIO(result.body))
+            assert exported["Месяцы"]["A2"].value == "2024-12"
+            assert exported["Месяцы"]["F3"].value == 89.95
+        finally:
+            db.rollback()
+            db.execute(text("TRUNCATE installation_rows, installation_snapshots"))
+            db.commit()
+
+
+def test_import_keeps_other_override_and_source_values():
+    from io import BytesIO
+
+    from openpyxl import Workbook
+
+    from app.installation.snapshot import parse
+
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "Проекты"
+    ws["E6"] = "Дата окончания проекта"
+    ws["A7"] = "prochee_2026_09"
+    ws["C7"] = "#Прочее сентябрь"
+    ws["E7"] = date(2026, 9, 30)
+    ws["L7"] = 1
+    ws["A8"] = 12
+    ws["C8"] = "Test"
+    ws["AB8"] = 5
+    feed = wb.create_sheet("n8ndata")
+    feed.append(["ID"])
+    feed.append(["prochee_2026_09", "#Прочее сентябрь", None, date(2026, 9, 30)])
+    feed.append([12, "Test", None, date(2026, 10, 1), 100, "Crew", 130])
+    wb.create_sheet("Дашборд")["K3"] = "2026"
+    wb.create_sheet("data")["B3"] = 500
+    buf = BytesIO()
+    wb.save(buf)
+    rows, year, plans, missing = parse(buf)
+    assert (year, plans[0], len(missing["unlinked"])) == (2026, 500, 0)
+    assert rows["other:2026-09"]["L"] == 1
+    assert rows["id:12"]["L"] == 130
+    assert rows["id:12"]["AB"] == 5
+
+
+def test_employee_cannot_edit_or_view():
+    from types import SimpleNamespace
+
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    from app.auth.dependencies import get_current_user
+    from app.installation.router import router
+
+    app = FastAPI()
+    app.include_router(router)
+    app.dependency_overrides[get_current_user] = lambda: SimpleNamespace(
+        effective_role="employee", is_active=True
+    )
+    with TestClient(app) as client:
+        assert client.get("/installation/report").status_code == 403
+        assert (
+            client.patch(
+                "/installation/projects/a", json={"version": 1, "changes": {"V": "1"}}
+            ).status_code
+            == 403
+        )
+
+
+def test_manual_expression_is_limited_to_money_and_signs():
+    assert validate({"AB": "=120 + 3,45-1.25"}, False) == {"AB": 122.2}
+    for v in ["=1*2", "1e7", "1++2", "=1/0", "9.999", "1+"]:
+        with pytest.raises(HTTPException):
+            validate({"AB": v}, False)
+
+
+def test_download_only_follows_google_export_redirects():
+    import httpx
+
+    from app.installation.watch import download
+
+    link = "https://docs.google.com/spreadsheets/d/test/edit?gid=12"
+
+    def mock(request):
+        assert request.method == "GET"
+        if request.url.host == "docs.google.com":
+            return httpx.Response(
+                302, headers={"location": "https://export.googleusercontent.com/test"}
+            )
+        return httpx.Response(200, content=b"PKtest")
+
+    with httpx.Client(transport=httpx.MockTransport(mock)) as client:
+        assert download(link, client) == b"PKtest"
+
+    def login(request):
+        return httpx.Response(302, headers={"location": "https://accounts.google.com/"})
+
+    with httpx.Client(transport=httpx.MockTransport(login)) as client:
+        with pytest.raises(ValueError):
+            download(link, client)
+
+
+def test_spreadsheet_preserves_unlinked_and_no_date_as_values():
+    from io import BytesIO
+
+    from openpyxl import load_workbook
+
+    from app.installation.export import workbook
+
+    record = dict(id="legacy:1", active=True, version=2, source={"C": "=1+2"}, edits={"AB": 5})
+    raw = {"unlinked": ["2"], "feed": [{"A": 2, "C": "B"}], "incomplete": [{"A": "3"}]}
+    book = load_workbook(BytesIO(workbook([record], {}, raw)))
+    assert book["Проекты"]["B2"].data_type == "s"
+    assert book["Месяцы"]["A2"].value == "Без даты"
+    assert book["Без связи"]["A2"].value == 2
+    assert book["Без названия"]["A2"].value == "3"
+    assert book["Месяцы"]["F2"].value == -5
+
+
+def test_project_label_retains_excel_month_format():
+    from datetime import datetime
+
+    from openpyxl import Workbook
+
+    from app.installation.snapshot import read_cell
+
+    cell = Workbook().active["C7"]
+    cell.value = datetime(2085, 1, 1)
+    for cell_format, expected in [
+        ("yyyy/m", "2085/1"),
+        ("yyyy/mm", "2085/01"),
+        ("yyyy.mm", "2085.01"),
+    ]:
+        cell.number_format = cell_format
+        assert read_cell(cell) == expected
+
+
+def test_review_rows_are_separate_from_totals():
+    raw = {
+        "feed": [{"A": 1}, {"A": 2, "C": "check", "L": 300}, {"A": None, "C": "no id"}],
+        "unlinked": ["2"],
+        "incomplete": [{"A": 3, "AI": 999}, {"A": 2, "L": 99}],
+    }
+    rows = review_rows(raw)
+    assert [r["A"] for r in rows] == [2, None, 3]
+    assert rows[0]["review"] == "n8ndata + Проекты" and rows[0]["L"] == 300
+    assert rows[-1]["review"] == "Проекты" and "AI" not in rows[-1]
+    assert review_rows(None) == []
+    result = report(
+        [dict(id="id:1", source={"D": "2026-03-01", "L": 100}, edits={}, version=1)],
+        2026,
+        [None] * 12,
+    )
+    assert len(result["undated"]) == 1
+    assert all(m["stats"]["count"] == 0 for m in result["months"])
+
+
+def test_crm_sync_matches_fields_and_preserves_manual_edits():
+    import json
+
+    from app.installation.crm import changes, expand
+
+    values = {
+        "530977": "42",
+        "603445": 1767225600,
+        "756521": "102.13",
+        "533517": "Crew",
+        "533567": "14",
+        "780779": 5,
+    }
+    leads = {"3": [8740506, 10, 1, values]}
+    fresh = expand(leads)
+    assert fresh["3"]["D"] == "2026-01-01"
+    assert fresh["3"]["Q"] == 5 and fresh["3"]["L"] == 102.13
+    assert fresh["3_beton"]["L"] == 14 and fresh["3_beton"]["Q"] is None
+    existing = {"id:3": {"A": 3, "C": "42", "Z": 12}}
+    raw = {"feed": []}
+    updates = list(changes(existing, raw, leads, fresh, {"3"}))
+    existing.update({r["id"]: json.loads(r["source"]) for r in updates})
+    assert existing["id:3"]["Z"] == 12
+    assert existing["id:3_beton"]["pending"]
+    assert not list(changes(existing, raw, leads, fresh, {"3", "3_beton"}))
+    values["533517"] = "Клиент делает самостоятельно"
+    assert "3_beton" not in expand(leads)
+    assert list(changes({}, raw, {"3": [8740506, 143, 1, values]}, expand(leads), set())) == []
+
+
+def test_links_use_deal_id_and_only_unambiguous_legacy_numbers():
+    from app.installation.crm import legacy_links
+    from app.installation.router import attach_link
+
+    existing = {"legacy:a": {"C": "#123 бетон"}, "legacy:b": {"C": "45"}}
+    leads = {k: [1, 2, 3, {"530977": n}] for k, n in [("11", "123"), ("12", "45"), ("13", "#45")]}
+    links = legacy_links(existing, leads)
+    assert links == {"legacy:a": "11"}
+    for row in [
+        {"id": "legacy:a"},
+        {"id": "id:11_beton", "A": "11_beton"},
+        {"id": "id:11", "A": 11},
+    ]:
+        attach_link(row, links)
+        assert row["deal_url"] == "https://screenfactory.amocrm.ru/leads/detail/11"
+    for row in [
+        {"id": "legacy:b"},
+        {"id": "other:2026-02", "other": True},
+        {"A": 11, "unavailable": True},
+    ]:
+        attach_link(row, links)
+        assert "deal_url" not in row
+
+
+def test_month_order_keeps_project_before_concrete_without_moving_dates():
+    def record(key, name, end, external=None):
+        return dict(
+            id=key, source={"A": external, "C": name, "E": end, "L": 100}, edits={}, version=1
+        )
+
+    records = [
+        record("id:3_beton", "42 бетон", "2026-01-01", "3_beton"),
+        record("id:4", "42", "2026-01-02", 4),
+        record("id:5", "57", "2026-01-03", 5),
+        record("id:3", "42", "2026-01-07", 3),
+        record("legacy:concrete", "# 88  Бетон", "2026-01-02"),
+        record("legacy:parent", "88", "2026-01-08"),
+        record("id:5_beton", "57 бетон", "2026-02-01", "5_beton"),
+        record("other:2026-01", "Прочее", "2026-01-31"),
+    ]
+    jan, feb = report(records, 2026, [None] * 12)["months"][:2]
+    assert [r["id"] for r in jan["rows"]] == [
+        "id:4",
+        "id:5",
+        "id:3",
+        "id:3_beton",
+        "legacy:parent",
+        "legacy:concrete",
+        "other:2026-01",
+    ]
+    assert jan["rows"][3]["E"] == "2026-01-01"
+    assert jan["combined"]["stats"]["count"] == 6 and jan["combined"]["stats"]["L"] == 700
+    assert jan["stats"]["count"] == 4 and jan["stats"]["L"] == 500
+    assert [r["id"] for r in feb["rows"]] == ["id:5_beton"]
+
+
+def test_no_grouping_on_ambiguous_number_or_conflicting_crm_ids():
+    from app.installation.report import order_projects
+
+    rows = [
+        {"id": "id:5_beton", "A": "5_beton", "C": "42 бетон", "E": "2026-04-01"},
+        {"id": "id:6", "A": 6, "C": "50", "E": "2026-04-02"},
+        {"id": "id:7", "A": 7, "C": "42", "E": "2026-04-03"},
+    ]
+    assert order_projects(rows) == rows
+    rows.append({"id": "legacy:x", "C": "#42", "E": "2026-04-04"})
+    assert order_projects(rows) == rows
+
+
+def test_new_won_project_keeps_both_parts_when_only_one_date_is_known():
+    from app.installation.crm import changes, expand
+
+    fields = {"530977": "42", "533517": "Crew"}
+    leads = {"3": [8740510, 142, 1, fields]}
+
+    def keys():
+        return [item["id"] for item in changes({}, {"feed": []}, leads, expand(leads), set())]
+
+    assert keys() == []
+    for field in ["780775", "780877"]:
+        fields[field] = 1767225600
+        assert keys() == ["id:3", "id:3_beton"]
+        del fields[field]
+
+
+def test_retired_fields_are_ignored_for_existing_records():
+    from app.installation.export import HEADERS
+    from app.installation.report import project, total
+
+    record = dict(
+        id="id:123", source={"L": 100, "Z": 15, "AE": "Да", "AF": 20}, edits={"AF": 25}, version=1
+    )
+    row = project(record)
+    assert row["AG"] == 15 and row["AI"] == 85
+    for key in ("AE", "AF"):
+        assert key not in row and key not in total([row]) and key not in HEADERS
+        with pytest.raises(HTTPException) as exc:
+            validate({key: "1"}, False)
+        assert exc.value.status_code == 422
+
+
+def test_wait_list_missing_end_preserves_main_and_concrete_in_separate_years():
+    from app.installation.crm import changes, expand
+    from app.installation.report import project
+
+    leads = {
+        "123": [
+            8740506,
+            77531114,
+            1,
+            {"530977": "#4377", "603445": 1800853200, "533517": "Crew", "780877": 1795064400},
+        ]
+    }
+    import json
+
+    rows = [
+        dict(id=r["id"], source=json.loads(r["source"]), edits={}, version=1)
+        for r in changes({}, {"feed": []}, leads, expand(leads), set())
+    ]
+    main, concrete = map(project, rows)
+    assert main["pending"] and concrete["pending"]
+    assert main["D"] == "2027-01-25" and main["E"] is None
+    assert concrete["E"] == "2026-11-19"
+
+
+def test_other_accepts_all_source_fields_but_not_computed_values():
+    from app.installation.router import OTHER_FIELDS
+
+    changes = {k: "2,50" for k in OTHER_FIELDS}
+    changes.update(
+        C="Месячные расходы", D="2026-11-01", E="2026-11-30", F="Repair", K="Сервис", AJ="Пояснение"
+    )
+    values = validate(changes, True)
+    assert len(values) == 19 and values["G"] == values["L"] == 2.5
+    assert values["F"] == "Repair"
+    for key in ["C", "D", "E", "K", "L", "M", "Q", "R", "S", "T", "G", "O"]:
+        with pytest.raises(HTTPException):
+            validate({key: changes[key]}, False)
+    for invalid in [{"E": ""}, {"C": " "}, {"D": "2026-02-30"}, {"AG": "12"}, {"A": "123"}]:
+        with pytest.raises(HTTPException):
+            validate(invalid, True)
+    with pytest.raises(HTTPException) as exc:
+        edit("other:2026-11", Edit(version=1, changes={"E": "2026-12-02"}), None)
+    assert exc.value.status_code == 422
+
+
+def test_month_rollover_in_worker_before_crm_even_if_offline():
+    from datetime import datetime, timezone
+    from unittest.mock import Mock, patch
+
+    from app.installation.crm import sync
+
+    db = Mock()
+    db.get_bind.return_value.url.host = "localhost"
+    with (
+        patch("app.installation.crm.datetime") as clock,
+        patch("app.installation.crm.pull", side_effect=ConnectionError),
+        patch("app.installation.crm.ensure_months") as ensure,
+    ):
+        for hour, day in [(4, date(2026, 12, 31)), (5, date(2027, 1, 1))]:
+            clock.now.return_value = datetime(2027, 1, 1, hour, tzinfo=timezone.utc)
+            with pytest.raises(ConnectionError):
+                sync(db, True)
+            ensure.assert_called_with(db, day)
+            assert len(list(closed_months(date(2026, 12, 1), day))) == hour - 4
+
+
+def test_crm_cost_precedence_and_materials_exclude_lights():
+    from app.installation.crm import expand
+    from app.installation.report import project
+
+    values = {
+        "530977": "1",
+        "533517": "Crew",
+        "785225": "100",
+        "785227": "200",
+        "770803": "300",
+        "770799": "10",
+        "770805": "20",
+        "785229": "50",
+        "736453": "10%",
+        "780779": "10.12",
+        "780781": "5.35",
+        "780783": "90",
+        "780785": "2.19",
+        "756521": "1000",
+    }
+    parts = expand({"10": [8740506, 0, 0, values]})
+    data = {**parts["10"], "Z": 14, "AB": 400}
+    r = project(dict(id="id:10", source=data, edits={"X": 234}, version=1))
+    assert [r[k] for k in ("V", "X", "Z", "AB", "AD")] == [100, 234, 14, 400, 50]
+    assert r["U"] == 103.28 and r["AG"] == 748 and r["AI"] == 252
+    assert r["comparison_Z"] == 13.28 and r["comparison_AB"] == 300 and r["comparison_X"] == 200
+    assert "origin_Z" not in r and "origin_X" not in r
+    empty = project(dict(id="id:10", source=parts["10"], edits={}, version=1))
+    assert empty["Z"] == 13.28 and empty["origin_Z"] == "formula"
+    imported = project(dict(id="id:10", source={**data, "Z": None}, edits={}, version=1))
+    assert imported["Z"] is None and "origin_Z" not in imported
+    assert data["Z"] == 14
+    assert "crm_costs" not in parts["10_beton"]
+    concrete = project(
+        dict(id="id:10_beton", source=parts["10_beton"], edits={"AB": 50}, version=1)
+    )
+    assert concrete["AG"] == 50 and "origin_AB" not in concrete
+
+
+def test_crm_missing_and_sentinel_costs_keep_manual_values():
+    from app.installation.report import project
+
+    source = {
+        "A": "5",
+        "C": "number",
+        "V": 41,
+        "X": 11,
+        "AB": 70,
+        "AD": 90,
+        "Z": 80,
+        "Q": -1,
+        "R": -1,
+        "T": -1,
+        "crm_costs": {"V": None, "X": 0, "AB": -1},
+    }
+    r = project(dict(id="id:5", source=source, edits={"V": 42}, version=1))
+    assert [r[k] for k in ("V", "X", "AB", "AD", "Z")] == [42, 11, 70, 90, 80]
+    assert r["comparison_X"] == 0 and "origin_Z" not in r and "origin_AB" not in r
+    for key in ("other:2026-01", "legacy:3"):
+        row = project(
+            dict(id=key, source={"C": "test", "Q": 1, "R": 2, "Z": 88}, edits={}, version=1)
+        )
+        assert row["Z"] == 88 and "origin_Z" not in row
+
+
+def test_crm_controlled_expense_edit_is_rejected():
+    from unittest.mock import Mock
+
+    db = Mock()
+    db.scalar.return_value = {"source": {"A": "5", "crm_costs": {"AB": 0}, "Q": 100}, "edits": {}}
+    for field in ["AB", "Z"]:
+        with pytest.raises(HTTPException) as exc:
+            edit("id:5", Edit(version=1, changes={field: "1"}), db)
+        assert exc.value.status_code == 422
+    db.execute.assert_not_called()
+
+
+def test_accounting_zero_and_explicit_clear_survive_sync_and_allow_edits():
+    from unittest.mock import Mock
+
+    from app.installation.report import project
+
+    data = dict(source={"A": "5", "crm_costs": {"AB": 50}, "Q": 100, "Z": 0}, edits={"AB": None})
+    row = project(dict(id="id:5", version=1, **data))
+    assert row["AB"] is None and row["Z"] == 0 and row["AG"] == 0
+    assert row["comparison_Z"] == 100 and "origin_AB" not in row
+    db = Mock()
+    db.scalar.return_value = data
+    db.execute.return_value.scalar.return_value = 2
+    assert edit("id:5", Edit(version=1, changes={"AB": "1", "Z": "3"}), db) == {"version": 2}
+
+
+def test_manual_work_fields_and_totals():
+    from app.installation.router import attach_link
+
+    for changes in ({"C": " "}, {"E": "1900-01-01"}, {"A": "1"}, {"AI": "10"}):
+        with pytest.raises(HTTPException):
+            validate(changes, False, True)
+    source = validate(
+        {"C": "Work", "E": None, "L": "200", "Z": "20+5", "AB": "50", "F": "Доп. работы"},
+        False,
+        True,
+    )
+    record = dict(id="manual:1", source=source, edits={}, version=1)
+    row = report([record], 2026, [None] * 12)["undated"][0]
+    attach_link(row, {"manual:1": "123"})
+    assert row["manual"] and "deal_url" not in row
+    source["E"] = "2026-04-01"
+    month = report([record], 2026, [None] * 12)["months"][3]
+    assert month["stats"]["AI"] == 125 and month["types"]["Доп. работы"]["count"] == 1
+
+
+def test_concrete_toggle_keeps_revenue_and_profit_consistent():
+    from io import BytesIO
+
+    from openpyxl import load_workbook
+
+    from app.installation.export import workbook
+
+    records = [
+        dict(
+            id="id:" + key,
+            active=True,
+            version=1,
+            edits={},
+            source=dict(A=key, C=key, E="2026-03-01", L=income, AB=cost, F=kind),
+        )
+        for key, kind, income, cost in [
+            ("1", "New Cage", 200, 50),
+            ("1_beton", None, 80, 100),
+            ("2", "Бетон", 20, 10),
+        ]
+    ]
+    result = report(records, 2026, [100] * 12)
+    march = result["months"][2]
+    assert len(march["rows"]) == 3
+    assert march["stats"]["AI"] == 150 and march["stats"]["AC"] == 25
+    assert march["stats"]["progress"] == 200
+    assert march["types"]["New Cage"]["share"] == 100
+    assert march["concrete"]["AI"] == -10 and march["concrete"]["count"] == 2
+    assert march["combined"]["types"]["Бетон"]["share"] == 33.33
+    assert result["annual"]["combined"]["stats"]["progress"] == 25
+    assert result["annual"]["stats"]["margin"] == 75
+    for combined, profit in [(False, 150), (True, 140)]:
+        raw = {"unlinked": [], "feed": [], "incomplete": []}
+        book = load_workbook(BytesIO(workbook(records, {}, raw, combined)))
+        assert book["Месяцы"]["F2"].value == profit
+        assert book["Месяцы"]["O2"].value == -10
+        assert book["Проекты"].max_row == 4

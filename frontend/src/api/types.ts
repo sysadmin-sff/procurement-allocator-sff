@@ -1,7 +1,10 @@
-export type UserRole = 'admin' | 'employee';
+export type AssignableRole = 'admin' | 'employee' | 'accountant' | 'project_manager';
+export type UserRole = AssignableRole | 'superadmin';
+export type AppModule = 'procurement' | 'users' | 'measurements' | 'installation' | 'gantt';
 
 /** Response body of GET /auth/me — see ADR-0024 §2/§4. */
 export interface CurrentUser {
+  modules?: AppModule[];
   id: string;
   email: string;
   name: string | null;
@@ -21,12 +24,12 @@ export interface User {
 
 export interface UserCreate {
   email: string;
-  role: UserRole;
+  role: AssignableRole;
 }
 
 /** PATCH-семантика: только заданные поля отправляются на backend, см. diff(). */
 export interface UserUpdate {
-  role?: UserRole;
+  role?: AssignableRole;
   is_active?: boolean;
 }
 

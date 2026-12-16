@@ -13,8 +13,8 @@ vi.mock('../api/auth', () => ({
 
 const logoutMock = vi.mocked(authApi.logout);
 
-const employee: CurrentUser = { id: 'u1', email: 'jane@screen-factory-florida.com', name: 'Jane Doe', role: 'employee' };
-const admin: CurrentUser = { id: 'u2', email: 'admin@screen-factory-florida.com', name: 'Admin', role: 'admin' };
+const employee: CurrentUser = { id: 'u1', email: 'jane@screen-factory-florida.com', name: 'Jane Doe', role: 'employee', modules: ['procurement'] };
+const admin: CurrentUser = { id: 'u2', email: 'admin@screen-factory-florida.com', name: 'Admin', role: 'admin', modules: ['procurement', 'users'] };
 
 function renderLayout(user: CurrentUser, path = '/projects') {
   return render(
@@ -36,7 +36,7 @@ function renderLayout(user: CurrentUser, path = '/projects') {
 
 describe('AppLayout', () => {
   it('shows the current user name/email from context', () => {
-    renderLayout({ id: 'u1', email: 'jane@screen-factory-florida.com', name: 'Jane Doe', role: 'employee' });
+    renderLayout({ id: 'u1', email: 'jane@screen-factory-florida.com', name: 'Jane Doe', role: 'employee', modules: ['procurement'] });
 
     expect(screen.getByText('Jane Doe')).toBeInTheDocument();
     expect(screen.getByText('jane@screen-factory-florida.com')).toBeInTheDocument();
@@ -45,7 +45,7 @@ describe('AppLayout', () => {
   it('logs out and redirects to /login on click', async () => {
     logoutMock.mockResolvedValue(undefined);
     const user = userEvent.setup();
-    renderLayout({ id: 'u1', email: 'jane@screen-factory-florida.com', name: 'Jane Doe', role: 'employee' });
+    renderLayout({ id: 'u1', email: 'jane@screen-factory-florida.com', name: 'Jane Doe', role: 'employee', modules: ['procurement'] });
 
     await user.click(screen.getByRole('button', { name: /выйти/i }));
 
@@ -54,16 +54,16 @@ describe('AppLayout', () => {
   });
 
   // ADR-0055: employee works with projects, suppliers, materials and templates;
-  // the price matrix, categories and users stay admin-only.
+  // All procurement screens are included.
   it('shows the employee set of nav links and hides admin-only ones for employee role', () => {
-    renderLayout({ id: 'u1', email: 'jane@screen-factory-florida.com', name: 'Jane Doe', role: 'employee' });
+    renderLayout({ id: 'u1', email: 'jane@screen-factory-florida.com', name: 'Jane Doe', role: 'employee', modules: ['procurement'] });
 
     expect(screen.getByRole('link', { name: /проекты/i })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: /поставщики/i })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: /материалы/i })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: /шаблоны/i })).toBeInTheDocument();
-    expect(screen.queryByRole('link', { name: /^цены$/i })).not.toBeInTheDocument();
-    expect(screen.queryByRole('link', { name: /категории/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /^цены$/i })).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /категории/i })).toBeInTheDocument();
     expect(screen.queryByRole('link', { name: /пользователи/i })).not.toBeInTheDocument();
   });
 

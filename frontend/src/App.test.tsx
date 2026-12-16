@@ -18,6 +18,7 @@ vi.mocked(authApi.me).mockResolvedValue({
   email: 'a@screen-factory-florida.com',
   name: 'Admin',
   role: 'admin',
+  modules: ['procurement', 'users'],
 });
 
 describe('App', () => {

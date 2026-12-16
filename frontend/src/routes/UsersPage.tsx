@@ -1,7 +1,8 @@
+import { assignedRoles, roles, descriptions } from './users/roles';
 import { useEffect, useState } from 'react';
 import { usersApi } from '../api/users';
 import { ApiError } from '../api/client';
-import type { User, UserRole } from '../api/types';
+import type { User, AssignableRole } from '../api/types';
 import { useCurrentUser } from '../auth/AuthContext';
 import { Button } from '../components/Button';
 import { EmptyState } from '../components/EmptyState';
@@ -24,7 +25,7 @@ function formatDateTime(value: string): string {
 export function UsersPage() {
   /* UI convenience only, not a security boundary — real enforcement is
      require_role("admin") on the backend router (ADR-0024 §4/§5). */
-  const isAdmin = useCurrentUser().role === 'admin';
+  const isAdmin = ['admin', 'superadmin'].includes(useCurrentUser().role);
   const [users, setUsers] = useState<User[]>([]);
   const [status, setStatus] = useState<Status>('loading');
   const [loadError, setLoadError] = useState<unknown>(null);
@@ -173,18 +174,18 @@ export function UsersPage() {
                             {editing ? (
                               <select
                                 className={styles.select}
+                                aria-label={`Роль · ${user.email}`}
                                 value={user.role}
                                 onChange={(e) =>
-                                  void handleUpdate(user, { role: e.target.value as UserRole })
+                                  void handleUpdate(user, { role: e.target.value as AssignableRole })
                                 }
                               >
-                                <option value="employee">Сотрудник</option>
-                                <option value="admin">Администратор</option>
+                                {assignedRoles.map((key) => <option key={key} value={key}>{roles[key]}</option>)}
                               </select>
-                            ) : user.role === 'admin' ? (
-                              'Администратор'
                             ) : (
-                              'Сотрудник'
+                              <span title={user.role === 'superadmin' ? 'Все разделы' : descriptions[user.role]}>
+                                {roles[user.role]}
+                              </span>
                             )}
                           </td>
                           <td>
@@ -206,7 +207,9 @@ export function UsersPage() {
                           <td>{formatDateTime(user.created_at)}</td>
                           <td>
                             <div className={styles.actionsCell}>
-                              {editing ? (
+                              {user.role === 'superadmin' ? (
+                                <span className={styles.muted}>Защищённая запись</span>
+                              ) : editing ? (
                                 <Button variant="ghost" onClick={() => setEditingId(null)}>
                                   Готово
                                 </Button>

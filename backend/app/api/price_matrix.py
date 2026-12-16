@@ -1,4 +1,4 @@
-"""Матрица цен и история пары (ADR-0054) — только admin (ADR-0055).
+"""Матрица цен и история пары (ADR-0054) — закупки (ADR-0075).
 
 Отдельный роутер, а не часть price.py: CRUD /prices открыт любой роли,
 а сводный контроль цен остаётся у руководства. Подключается в main.py ДО
@@ -12,7 +12,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 
 from app.api.schemas.price import PriceDynamicsOut, PriceHistoryEntryOut, PriceMatrixOut
-from app.auth.dependencies import require_role
+from app.auth.dependencies import require_procurement
 from app.core.database import get_db
 from app.services.price_matrix import (
     PriceDynamics,
@@ -24,7 +24,7 @@ from app.services.price_matrix import (
     price_history,
 )
 
-router = APIRouter(prefix="/prices", dependencies=[Depends(require_role("admin"))])
+router = APIRouter(prefix="/prices", dependencies=[Depends(require_procurement)])
 
 
 @router.get("/matrix", response_model=PriceMatrixOut)

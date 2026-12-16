@@ -207,3 +207,11 @@ def test_get_valid_session_returns_none_for_deactivated_user(db_session, make_us
     user_session = make_session(make_user(is_active=False))
 
     assert get_valid_session(session, str(user_session.id)) is None
+
+
+def test_owner_login_requires_original_address(db_session, make_user):
+    from app.models.user import OWNER_EMAIL
+
+    make_user(email=OWNER_EMAIL, google_sub="google-sub-1", role="admin")
+    with pytest.raises(LoginRejectedError, match="owner_identity_mismatch"):
+        resolve_user_for_login(db_session[0], _claims(email="changed@" + DOMAIN), DOMAIN)

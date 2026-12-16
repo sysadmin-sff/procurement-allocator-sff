@@ -6,13 +6,13 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.api.schemas.price import PriceCreate, PriceOut, PriceUpdate
-from app.auth.dependencies import get_current_user
+from app.auth.dependencies import require_procurement
 from app.core.database import get_db
 from app.models import Material, Price, Supplier
 
 # CRUD цен — любая роль (ADR-0055): сотрудник правит цены в карточке
 # материала. Матрица и история — отдельный admin-роутер в price_matrix.py.
-router = APIRouter(prefix="/prices", dependencies=[Depends(get_current_user)])
+router = APIRouter(prefix="/prices", dependencies=[Depends(require_procurement)])
 
 
 def _active_price_query(db: Session, material_id: uuid.UUID, supplier_id: uuid.UUID):

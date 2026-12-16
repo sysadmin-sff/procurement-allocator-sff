@@ -11,11 +11,11 @@ from app.allocation.service import (
     run_allocation,
 )
 from app.api.schemas.allocation import AllocationLineOut, AllocationLineOverrideIn, AllocationRunOut
-from app.auth.dependencies import get_current_user
+from app.auth.dependencies import get_current_user, require_procurement
 from app.core.database import get_db
 from app.models import AllocationRun, Project, User
 
-router = APIRouter(prefix="/projects/{project_id}", dependencies=[Depends(get_current_user)])
+router = APIRouter(prefix="/projects/{project_id}", dependencies=[Depends(require_procurement)])
 
 
 @router.post("/allocate", response_model=AllocationRunOut)

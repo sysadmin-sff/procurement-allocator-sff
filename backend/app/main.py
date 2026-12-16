@@ -1,10 +1,11 @@
+import os
+
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from slowapi.errors import RateLimitExceeded
 
 from app.api.allocation import router as allocation_router
 from app.api.auth import router as auth_router
-from app.api.category import admin_router as category_admin_router
 from app.api.category import router as category_router
 from app.api.health import router as health_router
 from app.api.material import router as material_router
@@ -21,6 +22,7 @@ from app.auth.service import bootstrap_admin
 from app.core.config import settings
 from app.core.database import SessionLocal
 from app.core.rate_limit import limiter, rate_limit_exceeded_handler
+from app.gantt.flags import GanttFlags
 from app.measurements.flags import MeasurementsFlags
 
 app = FastAPI(title="procurement-allocator")
@@ -44,7 +46,15 @@ app.add_middleware(
 app.state.limiter = limiter
 app.add_exception_handler(RateLimitExceeded, rate_limit_exceeded_handler)
 
+app.state.enabled_modules = ["procurement", "users"]
 app.include_router(health_router)
+if os.getenv("INSTALLATION_ENABLED") == "1":
+    from app.installation.router import router as installation_router
+
+    app.include_router(
+        installation_router, include_in_schema=os.getenv("INSTALLATION_PUBLISHED") == "1"
+    )
+    app.state.enabled_modules.append("installation")
 app.include_router(auth_router)
 app.include_router(user_router)
 app.include_router(project_router)
@@ -55,7 +65,6 @@ app.include_router(template_router)
 app.include_router(supplier_router)
 app.include_router(material_router)
 app.include_router(category_router)
-app.include_router(category_admin_router)
 # price_matrix до price: "/prices/matrix" не должен попасть в "/prices/{price_id}"
 app.include_router(price_matrix_router)
 app.include_router(price_router)
@@ -68,8 +77,19 @@ if MeasurementsFlags().enabled:
     from app.measurements.router import router as measurements_router
 
     app.include_router(measurements_router)
+    app.state.enabled_modules.append("measurements")
     # Token-guarded report for the reporting bot, outside /measurements (ADR-0058).
     app.include_router(measurements_report_router)
+
+# Same rule for the gantt module (ADR-0065): its code loads only when enabled.
+if GanttFlags().enabled:
+    from app.gantt.router import router as gantt_router
+    from app.gantt.settings_router import settings_router as gantt_settings_router
+
+    public_gantt = os.getenv("GANTT_PUBLISHED") == "1"
+    app.include_router(gantt_router, include_in_schema=public_gantt)
+    app.state.enabled_modules.append("gantt")
+    app.include_router(gantt_settings_router, include_in_schema=public_gantt)
 
 
 @app.on_event("startup")

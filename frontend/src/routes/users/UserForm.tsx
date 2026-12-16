@@ -1,7 +1,8 @@
+import { assignedRoles, roles, descriptions } from './roles';
 import { useState } from 'react';
 import type { FormEvent } from 'react';
 import { Button } from '../../components/Button';
-import type { UserCreate, UserRole } from '../../api/types';
+import type { UserCreate, AssignableRole } from '../../api/types';
 import styles from '../../components/CrudScreen.module.css';
 
 interface UserFormProps {
@@ -11,7 +12,7 @@ interface UserFormProps {
 
 export function UserForm({ onCancel, onSubmit }: UserFormProps) {
   const [email, setEmail] = useState('');
-  const [role, setRole] = useState<UserRole>('employee');
+  const [role, setRole] = useState<AssignableRole>('employee');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -58,11 +59,11 @@ export function UserForm({ onCancel, onSubmit }: UserFormProps) {
             id="user-role"
             className={styles.select}
             value={role}
-            onChange={(e) => setRole(e.target.value as UserRole)}
+            onChange={(e) => setRole(e.target.value as AssignableRole)}
           >
-            <option value="employee">Сотрудник</option>
-            <option value="admin">Администратор</option>
+            {assignedRoles.map((key) => <option key={key} value={key}>{roles[key]}</option>)}
           </select>
+          <small className={styles.muted}>{descriptions[role]}</small>
         </div>
       </div>
 

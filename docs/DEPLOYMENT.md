@@ -549,3 +549,137 @@ docker compose --profile measurements up -d measurements-worker
 - **Откат:** см. «План отката» ADR-0051. Уровень 1 —
   `MEASUREMENTS_SYNC_ENABLED=false` или `docker compose --profile measurements
   stop measurements-worker`.
+
+## Модуль «Гант» (ADR-0065)
+
+Read-only Гант бригад монтажа и бетона: замена Google-таблицы с n8n и Apps
+Script. Синхронизация с amoCRM в отдельном контейнере `gantt-worker` под
+профилем Compose `gantt`; основные сервисы от него не зависят. Флаги:
+
+| Переменная | Файл | Значение по умолчанию | Действие |
+|---|---|---|---|
+| `GANTT_ENABLED` | `backend/.env` | `false` | API `/gantt` и `/gantt/settings`, пункт меню; меняется пересозданием `backend` |
+| `GANTT_SYNC_ENABLED` | `backend/.env.gantt` | `false` | опрос amo; `backend` не затрагивается |
+
+### Отдельная интеграция amo
+
+Своя приватная интеграция, не общая с «Замерами», n8n и rc2amocrm: лимит,
+ротация и отзыв независимы. Делает владелец.
+
+1. В amoCRM создать внешнюю (приватную) интеграцию, например
+   `procurement-allocator gantt`. Права — только чтение сделок и полей.
+2. Выпустить долгосрочный токен с максимальным сроком, записать даты:
+
+   | Выпущен | Истекает | Кто выпустил |
+   |---|---|---|
+   | _заполнить при выпуске_ | _заполнить при выпуске_ | _заполнить_ |
+
+Модуль выполняет только GET (`app/amo/client.py`), в amo ничего не пишет.
+
+### Файл секрета `backend/.env.gantt`
+
+Только на сервере, рядом с `backend/.env`; в `.gitignore` (`git check-ignore -v
+backend/.env.gantt`), в образ не попадает.
+
+```
+GANTT_SYNC_ENABLED=false
+GANTT_AMO_BASE_URL=https://screenfactory.amocrm.ru
+GANTT_AMO_ACCESS_TOKEN=<токен>
+```
+
+`chmod 600`, владелец — пользователь деплоя. Подключается только к
+`gantt-worker` (`env_file` в `docker-compose.yml`). Ошибка конфига процесс не
+роняет: статус `config_error` (поток `worker` в `gantt_sync_state`), heartbeat
+продолжается, перепроверка раз в час; после правки файла —
+`up -d --force-recreate gantt-worker`. Бэкфилл без токена и URL выходит с
+кодом 2.
+
+### Порядок выката (дизайн §11)
+
+1. **Интеграция и токен** — владелец, см. выше; `GANTT_SYNC_ENABLED=false`.
+2. **Миграция при выключенных флагах:**
+   ```
+   docker compose run --rm backend alembic upgrade head
+   ```
+   Ревизии `3e5363033b50` (таблицы `gantt_*`, секции, ПЛАН-строки, группы
+   статусов, настройки) и `8d41c6e2b9f7` (ключи секций `mount`/`concrete`).
+3. **Бэкфилл.** Сначала dry-run, сверка счётчиков с Google-гантом, затем
+   `--apply`. Воркер в это время остановлен (общий advisory lock, второй
+   процесс выходит с кодом 3).
+   ```
+   docker compose --profile gantt run --rm gantt-worker python -m app.gantt.scripts.backfill
+   docker compose --profile gantt run --rm gantt-worker python -m app.gantt.scripts.backfill --apply
+   ```
+   Печатаются только счётчики: `deals_stored`, `works_mount`,
+   `works_concrete`, `works_dop_mount`, `works_dop_concrete`, `incomplete`,
+   `invalid_days`, `crews_needs_review`, `leads_failed`. Бэкфилл идёт одной
+   транзакцией; упавший запускают заново. `leads_failed` — сделки, которые
+   не удалось разобрать: они пропущены (в логе — только id сделки и класс
+   ошибки), остальные записаны. `incomplete` считается по всей истории (работы
+   с датой или днями, но без второго значения); в «Проблемы» попадают только
+   те, что не закончились до начала учёта (`gantt_settings.track_from`,
+   по умолчанию 2026-10-01, меняется в «Настройки → Общие»). Локальный пробный
+   прогон 2026-12-15: 412 неполных по истории, после отсечки — 4.
+4. **Включение воркера.** `GANTT_SYNC_ENABLED=true` в `backend/.env.gantt`:
+   ```
+   docker compose --profile gantt up -d gantt-worker
+   docker compose --profile gantt ps   # ждать healthy
+   ```
+5. **Включение экрана.** `GANTT_ENABLED=true` в `backend/.env`, затем
+   `docker compose up -d --force-recreate backend` и сборка `frontend`.
+6. Параллельная работа с Google-гантом; отключение Google-ганта и веток n8n —
+   решение владельца после сверки.
+
+Проверка, что токена нет в `backend` и `postgres` (печатает только количество,
+ожидается `0` и `0`):
+```
+for s in backend postgres; do
+  docker inspect "$(docker compose ps -q $s)" \
+    --format '{{range .Config.Env}}{{println .}}{{end}}' \
+    | grep -c '^GANTT_AMO_ACCESS_TOKEN=' ; done
+```
+
+### Эксплуатация
+
+- **Расписание:** опрос изменённых сделок каждые 2 минуты
+  (`GANTT_POLL_INTERVAL_SECONDS`, по умолчанию 120), справочники полей раз в
+  час, сверка в 03:45 America/New_York с предохранителем 5% (статус `aborted`,
+  ничего не пишет). Журнал циклов хранится 30 дней.
+- **Поле amo пропало или сменило тип:** поток `reference` получает
+  `config_error`, в счётчиках — `field_missing:<имя>` с id поля, на экране —
+  блок «Поля amo не найдены» в «Проблемах». Остальной справочник при этом
+  обновляется. Новые id полей задаются в `GanttFieldIds`
+  (`app/gantt/config.py`).
+- **Сделка, которую не удалось разобрать,** пропускается (счётчик
+  `leads_failed` у потока), опрос идёт дальше.
+- **Healthcheck** (`python -m app.gantt.healthcheck`): unhealthy, если
+  heartbeat старше трёх интервалов опроса; при `GANTT_SYNC_ENABLED=false`
+  всегда healthy.
+- **Токен истёк / отозван:** потоки `auth_failed`, опрос на паузе, проверка
+  раз в час; экран показывает время последней успешной синхронизации.
+  Ротация — как у «Замеров»: новый токен в `backend/.env.gantt`, затем
+  `docker compose --profile gantt up -d --force-recreate gantt-worker`, старый
+  отозвать.
+- **Коды выхода:** 0 — штатная остановка, 2 — неверные настройки
+  (бэкфилл), 3 — lock занят.
+- **Логи:** `docker compose --profile gantt logs gantt-worker`.
+
+### Откат
+
+1. `GANTT_ENABLED=false` (пересоздать `backend`) и `GANTT_SYNC_ENABLED=false`
+   или `docker compose --profile gantt stop gantt-worker`. Google-гант всё это
+   время продолжает работать.
+2. При необходимости убрать таблицы: `docker compose run --rm backend alembic
+   downgrade c7e2a9d40b15`.
+3. `git revert` коммитов модуля.
+
+
+## Закрытый запуск по ADR-0075
+
+В Compose для API включены Гант и аналитика. GANTT_PUBLISHED и INSTALLATION_PUBLISHED
+установлены в 0. Доступ только у создателя. Для независимой публикации изменить
+соответствующий флаг на 1 в Compose и пересоздать API. Публикация не включает
+переносы и опрос CRM. При выкладке сначала сохранить резервную копию, применить
+миграции, загрузить и сверить данные отдельно от действующих закупок и замеров.
+Не заменять заполненные таблицы повторным импортом. Проверить GET /auth/me,
+отказ другим ролям и отсутствие скрытых маршрутов в публичной схеме API.

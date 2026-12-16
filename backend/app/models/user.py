@@ -7,6 +7,8 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.models.base import Base, TimestampMixin, UUIDPKMixin
 
+OWNER_EMAIL = "sysadmin@screen-factory-florida.com"
+
 
 class User(UUIDPKMixin, TimestampMixin, Base):
     __tablename__ = "users"
@@ -22,7 +24,14 @@ class User(UUIDPKMixin, TimestampMixin, Base):
     """Uniqueness enforced by the `ix_users_email` index in the migration."""
     name: Mapped[str | None] = mapped_column(String(255))
     role: Mapped[str] = mapped_column(String(20), nullable=False)
-    """'admin' | 'employee'. See ADR-0024 §2."""
+    """Assignable role, see ADR-0075."""
+
+    @property
+    def effective_role(self) -> str:
+        if self.email == OWNER_EMAIL:
+            return "superadmin"
+        return self.role if self.role != "superadmin" else "unknown"
+
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     last_login_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 

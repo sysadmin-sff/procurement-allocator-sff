@@ -33,6 +33,18 @@ FIELDS = dict(
 # Use the numeric Finance field, never the old free-text commission (736453).
 COST_FIELDS = dict(V=785225, X=785227, AB=770803, AD=785229)
 CONCRETE = dict(C=530977, D=770817, E=780877, K=533517, L=533567)
+MOTORIZED = dict(C=FIELDS["C"], D=FIELDS["D"], E=FIELDS["E"], K=785215, L=785211, Q=785219)
+MOTOR_STATUS = 785213
+MOTOR_SALE = 785217
+MOTOR_INSTALL = 785221
+CRM_FIELDS = (
+    set(FIELDS.values())
+    | set(CONCRETE.values())
+    | set(COST_FIELDS.values())
+    | set(MOTORIZED.values())
+    | {MOTOR_STATUS, MOTOR_SALE, MOTOR_INSTALL}
+)
+ROW_KEY = r"[0-9]+(_beton|_motorized)?"
 EXCLUDED = ("У клиента есть уже бетон (футинг)", "Клиент делает самостоятельно")
 
 # Run inside the existing worker. Only the selected business fields leave the container.
@@ -73,7 +85,7 @@ finally:
 
 
 def fetch(ids):
-    fields = sorted(set(FIELDS.values()) | set(CONCRETE.values()) | set(COST_FIELDS.values()))
+    fields = sorted(CRM_FIELDS)
     program = f"fields={fields!r}\npipelines={PIPELINES!r}\nids={sorted(ids)!r}\n" + READER
     proc = subprocess.run(
         [
@@ -119,17 +131,26 @@ def convert(key, value):
 def expand(leads):
     result = {}
     for lead_id, (_, _, _, values) in leads.items():
-        for fields, suffix in [(FIELDS, ""), (CONCRETE, "_beton")]:
+        status = str(values.get(str(MOTOR_STATUS)) or "").strip()
+        for fields, suffix in [(FIELDS, ""), (CONCRETE, "_beton"), (MOTORIZED, "_motorized")]:
+            if suffix == "_motorized" and (not status or status.casefold() == "не делаем"):
+                continue
             row = {k: convert(k, values.get(str(fields.get(k)))) for k in SOURCE}
-            if suffix and (not row["K"] or row["K"] in EXCLUDED):
+            if suffix == "_beton" and (not row["K"] or row["K"] in EXCLUDED):
                 continue
             if not suffix:
                 row["crm_costs"] = {
                     k: convert(k, values.get(str(field_id))) for k, field_id in COST_FIELDS.items()
                 }
+            if suffix == "_motorized":
+                row["F"] = "Motorized"
+                row["motor_status"] = status
+                if row["L"] is None:
+                    row["L"] = convert("L", values.get(str(MOTOR_SALE)))
+                row["crm_costs"] = {"AB": convert("AB", values.get(str(MOTOR_INSTALL)))}
             row["A"] = lead_id + suffix
             if row["C"] and suffix:
-                row["C"] += " бетон"
+                row["C"] += " бетон" if suffix == "_beton" else " Motorized"
             result[row["A"]] = row
     return result
 
@@ -146,14 +167,15 @@ def pull(db):
     )
     if not raw:
         raise RuntimeError("Missing historical snapshot")
-    old = {str(r["A"]): r for r in raw["feed"] if re.fullmatch(r"\d+(_beton)?", str(r["A"]))}
+    old = {str(r["A"]): r for r in raw["feed"] if re.fullmatch(ROW_KEY, str(r["A"]))}
     keys = set(old)
     keys.update(
         db.scalars(
             text(
                 "SELECT source->>'A' FROM installation_rows WHERE active "
-                "AND source->>'A' ~ '^[0-9]+(_beton)?$'"
-            )
+                "AND source->>'A' ~ :pattern"
+            ),
+            {"pattern": f"^{ROW_KEY}$"},
         )
     )
     db.rollback()
@@ -200,12 +222,13 @@ def changes(existing, raw, leads, fresh, keys):
         prior = existing.get(identity)
         lead = leads.get(key.split("_")[0])
         current = fresh.get(key)
+        motor = key.endswith("_motorized")
         if key not in keys:
             if not lead or lead[0] not in PIPELINES or lead[1] == 143:
                 continue
             # A newly discovered won deal can have just one of the two dates.
             # Admit both parts together, without backfilling old undated deals.
-            if lead[1] == 142 and not current["E"]:
+            if not motor and lead[1] == 142 and not current["E"]:
                 sibling = key.removesuffix("_beton") if key.endswith("_beton") else key + "_beton"
                 if sibling in keys or not fresh.get(sibling, {}).get("E"):
                     continue
@@ -216,7 +239,13 @@ def changes(existing, raw, leads, fresh, keys):
             source["pending"] = True
             if key.endswith("_beton"):
                 source["F"] = "Бетон"
-        if current:
+        if motor and lead and not current:
+            if not prior:
+                continue
+            source["motor_disabled"] = True
+            source["pending"] = True
+        elif current:
+            source.pop("motor_disabled", None)
             source.update(current)
             source.pop("unavailable", None)
         else:
@@ -226,7 +255,13 @@ def changes(existing, raw, leads, fresh, keys):
         source["A"] = (prior or archive.get(key, {})).get("A", key)
         source["C"] = str(
             source.get("C")
-            or ("Бетон без номера" if key.endswith("_beton") else "Проект без номера")
+            or (
+                "Motorized без номера"
+                if motor
+                else "Бетон без номера"
+                if key.endswith("_beton")
+                else "Проект без номера"
+            )
         )
         if source != prior:
             yield {"id": identity, "source": json.dumps(source, allow_nan=False)}
@@ -300,9 +335,7 @@ def save_updates(db, updates, started, links, year):
       WHERE year=:year
     """),
         dict(
-            meta=json.dumps(
-                {"crm_at": started.isoformat(), "legacy_links": links}
-            ),
+            meta=json.dumps({"crm_at": started.isoformat(), "legacy_links": links}),
             year=year,
         ),
     )

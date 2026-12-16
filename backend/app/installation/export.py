@@ -57,7 +57,7 @@ def workbook(records, plans, raw, include_concrete=False):
     comparison = []
     for record in records:
         r = project(record)
-        if not record["active"]:
+        if not record["active"] or r.get("motor_disabled"):
             inactive.append(r)
             continue
         for key in COST_KEYS:
@@ -92,6 +92,7 @@ def workbook(records, plans, raw, include_concrete=False):
         rows.extend(group)
         stats = total([r for r in group if include_concrete or not r["concrete"]])
         concrete = total([r for r in group if r["concrete"]])
+        motor = total([r for r in group if r.get("F") == "Motorized" and not r["concrete"]])
         plan = None
         if key:
             year, month = map(int, key.split("-"))
@@ -113,6 +114,12 @@ def workbook(records, plans, raw, include_concrete=False):
                 concrete["L"],
                 concrete["AG"],
                 concrete["AI"],
+                motor["count"],
+                motor["L"],
+                motor["Z"],
+                motor["AB"],
+                motor["AG"],
+                motor["AI"],
             ]
         )
     sheet(
@@ -134,9 +141,15 @@ def workbook(records, plans, raw, include_concrete=False):
             "Бетон · доход",
             "Бетон · расход",
             "Бетон · прибыль",
+            "Motorized · проекты",
+            "Motorized · доход",
+            "Motorized · материалы",
+            "Motorized · монтаж",
+            "Motorized · расход",
+            "Motorized · прибыль",
         ],
         summary,
-        formats={i: MONEY for i in [*range(3, 11), 13, 14, 15]},
+        formats={i: MONEY for i in [*range(3, 11), 13, 14, 15, *range(17, 22)]},
     )
     for title, entries in [
         ("Проекты", rows),

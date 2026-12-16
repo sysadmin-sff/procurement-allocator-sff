@@ -111,6 +111,8 @@ def edit(key: str, body: Edit, db: Session = Depends(get_db)):
     other = key.startswith("other:")
     manual = key.startswith("manual:")
     values = validate(body.changes, other, manual)
+    if key.endswith("_motorized") and "F" in values:
+        raise HTTPException(422, "Тип Motorized определяется сделкой в amoCRM")
     if not other and not manual and set(values).intersection(MONEY):
         row = db.scalar(
             text("""
@@ -152,7 +154,7 @@ def include(key: str, body: Include, db: Session = Depends(get_db)):
     row = db.execute(
         text("""
         SELECT source FROM installation_rows WHERE active AND id=:id AND version=:v
-        AND source->>'pending'='true' FOR UPDATE
+        AND source->>'pending'='true' AND NOT (source ? 'motor_disabled') FOR UPDATE
     """),
         dict(id=key, v=body.version),
     ).scalar()
@@ -183,7 +185,7 @@ def attach_link(row, links):
     if row.get("other") or row.get("manual") or row.get("unavailable"):
         return
     key = str(row.get("A") or links.get(row["id"], ""))
-    match = re.fullmatch(r"([1-9][0-9]*)(?:_beton)?", key)
+    match = re.fullmatch(r"([1-9][0-9]*)(?:_beton|_motorized)?", key)
     if match:
         row["deal_url"] = LEAD_URL_TEMPLATE.format(lead_id=match[1])
 
@@ -208,6 +210,7 @@ def get_report(
     rows = (
         db.execute(
             text("""SELECT id,source,edits,version FROM installation_rows WHERE active
+        AND NOT (source ? 'motor_disabled')
         AND (:history OR source->>'pending'='true' OR
              NULLIF(source->>'E','') IS NULL OR left(source->>'E',4)=:year) ORDER BY id"""),
             {"year": str(year), "history": include_history},
@@ -218,6 +221,7 @@ def get_report(
     years = db.scalars(
         text("""SELECT DISTINCT left(COALESCE(NULLIF(source->>'E',''),source->>'D'),4)::int
         FROM installation_rows WHERE active
+        AND NOT (source ? 'motor_disabled')
         AND COALESCE(NULLIF(source->>'E',''),source->>'D') ~ '^[0-9]{4}-'""")
     ).all()
     snapshot = (

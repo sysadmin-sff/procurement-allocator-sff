@@ -19,7 +19,7 @@ from app.gantt.worker import acquire_lock, release_lock
 from app.installation import crm
 
 log = logging.getLogger("uvicorn.error")
-FIELDS = set(crm.FIELDS.values()) | set(crm.CONCRETE.values()) | set(crm.COST_FIELDS.values())
+FIELDS = crm.CRM_FIELDS
 
 
 def now():
@@ -62,7 +62,7 @@ def known_keys(raw, existing):
     return {
         str(r["A"])
         for r in [*raw["feed"], *existing.values()]
-        if re.fullmatch(r"\d+(_beton)?", str(r.get("A")))
+        if re.fullmatch(crm.ROW_KEY, str(r.get("A")))
     }
 
 

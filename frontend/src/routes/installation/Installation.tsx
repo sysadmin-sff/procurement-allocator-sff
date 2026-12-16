@@ -224,11 +224,11 @@ function SheetDashboard({
       ([type, v]) => !['Доп. работы', 'Без типа'].includes(type) || v.rows,
     ),
   ];
-  const names = ['New Cage', 'Repair', ...(report.withConcrete ? ['Бетон'] : [])];
+  const names = ['New Cage', 'Repair', 'Motorized', ...(report.withConcrete ? ['Бетон'] : [])];
   for (const type of ['Доп. работы', 'Прочее', 'Без типа']) {
     if (report.months.some((m) => m.types[type]?.count)) names.push(type);
   }
-  const series = ['New Cage', 'Repair', 'Бетон', 'Доп. работы', 'Прочее', 'Без типа'];
+  const series = ['New Cage', 'Repair', 'Бетон', 'Доп. работы', 'Прочее', 'Без типа', 'Motorized'];
   const counts = names.map((name) => 'n_' + series.indexOf(name));
   const months = report.months.map((m) => ({
     ...m,
@@ -388,7 +388,7 @@ function EditableCell({ row, field, save }: { row: Row; field: string; save: Sav
   const label = columns[field] + ' · ' + row.C;
   const awaiting = pending && row.version < pending.version ? pending : null;
   const raw = awaiting?.value ?? String(row[field] ?? '');
-  const options = field === 'F' ? ['New Cage', 'Repair', 'Бетон', 'Доп. работы', 'Прочее'] : null;
+  const options = field === 'F' ? ['New Cage', 'Repair', 'Motorized', 'Бетон', 'Доп. работы', 'Прочее'] : null;
 
   async function commit(value: string) {
     if (busy || cancel.current) return;
@@ -504,6 +504,7 @@ function isReview(row: Row | ReviewRow): row is ReviewRow {
 function editable(row: Row | ReviewRow, key: string): row is Row {
   return (
     !isReview(row) &&
+    !(key === 'F' && row.id.endsWith('_motorized')) &&
     !row['origin_' + key] &&
     (manual.includes(key) || ((!!row.other || !!row.manual) && !calculated.includes(key)))
   );
@@ -822,6 +823,9 @@ function Projects({
                               {r.C}
                             </span>
                           )}
+                          {typeof r.motor_status === 'string' && (
+                            <small className={s.reason}>{r.motor_status}</small>
+                          )}
                           {!!r.concrete && !report.withConcrete && (
                             <small className={s.reason}>Бетон · вне итогов</small>
                           )}
@@ -881,7 +885,13 @@ function Projects({
                       ) : (
                         <td
                           key={k}
-                          title={r['origin_' + k] ? 'amoCRM · ' + costSources[k] : String(r[k] ?? '')}
+                          title={
+                            r['origin_' + k]
+                              ? 'amoCRM · ' + (r.id.endsWith('_motorized')
+                                  ? k === 'Z' ? 'Motorized · Цена закупки $' : 'Motorized · Цена монтажа $'
+                                  : costSources[k])
+                              : String(r[k] ?? '')
+                          }
                           className={
                             k === 'E' && !r.E
                               ? s.missing
@@ -901,7 +911,7 @@ function Projects({
                             </>
                           ) : r['origin_' + k] ? (
                             <>
-                              {k === 'Z' ? 'ƒ ' : ''}
+                              {r['origin_' + k] === 'formula' ? 'ƒ ' : ''}
                               {fmt(k, r[k])}
                             </>
                           ) : k === 'E' && !r.E ? (

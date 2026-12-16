@@ -66,6 +66,8 @@ def test_one_lead_updates_both_and_preserves_other_rows():
             "status_id": 555,
             "updated_at": 1796171200,
             "custom_fields_values": [
+                {"field_id": 785213, "values": [{"value": "Доставлено"}]},
+                {"field_id": 785211, "values": [{"value": "205"}]},
                 {"field_id": crm.FIELDS["C"], "values": [{"value": "P-100"}]},
                 {"field_id": cfg.fields.mount_plan, "values": [{"value": 1796171200}]},
                 {"field_id": cfg.fields.mount_days, "values": [{"value": "2"}]},
@@ -81,3 +83,14 @@ def test_one_lead_updates_both_and_preserves_other_rows():
         assert raw["legacy_links"] == {"old": "1"}
         assert db.scalar(text("SELECT edits FROM installation_rows WHERE id='id:55'")) == {"V": 42}
         assert apply(db, {55: lead}, {55}, False, cfg) == (0, 0)
+
+        motor = records["id:55_motorized"]
+        assert motor["pending"] and motor["L"] == 205
+        lead["custom_fields_values"][0]["values"][0]["value"] = "Не делаем"
+        assert apply(db, {55: lead}, {55}, False, cfg) == (0, 1)
+        assert snapshot(db)[2]["id:55_motorized"]["motor_disabled"]
+        lead["custom_fields_values"][0]["values"][0]["value"] = "Установлено"
+        # A full refresh also marks missing deal 56 unavailable.
+        assert apply(db, {55: lead}, {55, 56}, True, cfg) == (0, 2)
+        assert snapshot(db)[2]["id:56"]["unavailable"]
+        assert "motor_disabled" not in snapshot(db)[2]["id:55_motorized"]

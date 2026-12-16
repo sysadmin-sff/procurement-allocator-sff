@@ -578,3 +578,61 @@ def test_concrete_toggle_keeps_revenue_and_profit_consistent():
         assert book["Месяцы"]["F2"].value == profit
         assert book["Месяцы"]["O2"].value == -10
         assert book["Проекты"].max_row == 4
+
+
+def test_motorized_separate_costs_dates_and_totals():
+    from io import BytesIO
+
+    from openpyxl import load_workbook
+
+    from app.installation.crm import expand
+    from app.installation.export import workbook
+    from app.installation.report import project
+
+    fields = {
+        "530977": "42",
+        "603445": 1767225600,
+        "756521": 200,
+        "533517": "Team",
+        "533567": 80,
+        "780877": 1767225600,
+        "785211": 150,
+        "785217": 155,
+        "785219": 70,
+        "785221": 20,
+    }
+    leads = {"42": (0, 0, 0, fields)}
+    for status in [None, "", " Не делаем "]:
+        fields["785213"] = status
+        assert "42_motorized" not in expand(leads)
+    fields["785213"] = "Сделан расчет"
+
+    def records():
+        return [
+            dict(id="id:" + key, active=True, source=value, edits={}, version=1)
+            for key, value in expand(leads).items()
+        ]
+
+    assert report(records(), 2026, [None] * 12)["annual"]["types"]["Motorized"]["count"] == 0
+    fields["780775"] = 1767225600
+    base, concrete, motor = records()
+    assert project(base)["L"] == 200 and project(concrete)["L"] == 80
+    assert project(base)["AG"] == project(concrete)["AG"] == 0
+    r = project(motor)
+    assert r["D"] == r["E"] == "2026-01-01"
+    assert r["origin_Z"] == r["origin_AB"] == "crm"
+    assert (r["L"], r["Z"], r["AB"], r["AI"]) == (150, 70, 20, 60)
+    edited = project(dict(motor, edits={"Z": 0, "AB": 35}))
+    assert edited["AI"] == 115 and edited["comparison_Z"] == 70 and edited["comparison_AB"] == 20
+    result = report(records(), 2026, [None] * 12)
+    assert [r["A"] for r in result["months"][0]["rows"]] == ["42", "42_beton", "42_motorized"]
+    for period in (result["months"][0], result["annual"]):
+        assert period["types"]["Motorized"]["AI"] == 60
+        assert period["stats"]["L"] == 350 and period["combined"]["stats"]["L"] == 430
+    raw = {"feed": [], "unlinked": [], "incomplete": []}
+    sheet = load_workbook(BytesIO(workbook(records(), {}, raw)))["Месяцы"]
+    assert [c.value for c in sheet[2][15:21]] == [1, 150, 70, 20, 90, 60]
+    fields["785211"] = 0
+    assert expand(leads)["42_motorized"]["L"] == 0
+    del fields["785211"]
+    assert expand(leads)["42_motorized"]["L"] == 155

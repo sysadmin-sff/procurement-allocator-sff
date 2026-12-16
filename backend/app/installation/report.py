@@ -6,7 +6,7 @@ from datetime import date, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 
 MONTHS = "Январь Февраль Март Апрель Май Июнь Июль Август Сентябрь Октябрь Ноябрь Декабрь".split()
-TYPES = ["New Cage", "Repair", "Бетон", "Доп. работы", "Прочее"]
+TYPES = ["New Cage", "Repair", "Motorized", "Бетон", "Доп. работы", "Прочее"]
 MANUAL = "F V X Z AB AD AJ".split()
 MONEY = "V X Z AB AD".split()
 TOTALS = "L V X Z AB AD AG AI M O Q R S T U G".split()
@@ -29,6 +29,12 @@ def ratio(row, a, b, mult=100):
 def crm_candidates(source):
     """Keep original accounting values separate from the latest CRM observation."""
     costs = source.get("crm_costs")
+    if costs is not None and str(source.get("A")).endswith("_motorized"):
+        return {
+            key: rounded(amount(value))
+            for key, value in (("Z", source.get("Q")), ("AB", costs.get("AB")))
+            if value not in (None, -1)
+        }
     if costs is None or not str(source.get("A")).isdigit():
         return {}
     result = {
@@ -73,8 +79,12 @@ def project(record):
                 if r.get(key) is not None and amount(r[key]) != amount(value):
                     r["comparison_" + key] = value
                 continue
-            r["origin_" + key] = "formula" if key == "Z" else "crm"
+            r["origin_" + key] = (
+                "formula" if key == "Z" and not str(r.get("A")).endswith("_motorized") else "crm"
+            )
             r[key] = value
+    if str(r.get("A")).endswith("_motorized"):
+        r["F"] = "Motorized"
     r["concrete"] = is_concrete(r)
     r["U"] = rounded(sum(amount(r.get(k)) for k in "QRS") - amount(r.get("T")))
     r["AG"] = rounded(sum(amount(r.get(k)) for k in ("V", "X", "Z", "AB")))
@@ -106,25 +116,25 @@ def project_number(row):
 
 
 def order_projects(rows):
-    """Place concrete immediately after its project, within one reporting group only."""
+    """Place attached work immediately after its project, within one reporting group only."""
     ordered = sorted(
         rows, key=lambda r: (bool(r.get("other")), r.get("E") or "", str(r.get("C") or ""))
     )
     by_id = {}
     by_number = defaultdict(list)
-    concrete = []
+    parts = []
     for row in ordered:
         if row.get("other") or row.get("manual"):
             continue
         key = str(row.get("A") or "")
-        if key.endswith("_beton") or (
+        if key.endswith(("_beton", "_motorized")) or (
             not key.isdigit()
             and (
                 row.get("F") == "Бетон"
                 or str(row.get("C") or "").strip().casefold().endswith(" бетон")
             )
         ):
-            concrete.append(row)
+            parts.append(row)
         else:
             if key.isdigit():
                 by_id[key] = row
@@ -132,9 +142,11 @@ def order_projects(rows):
 
     children = defaultdict(list)
     attached = set()
-    for row in concrete:
+    for row in sorted(parts, key=lambda r: str(r.get("A")).endswith("_motorized")):
         key = str(row.get("A") or "")
-        parent = by_id.get(key.removesuffix("_beton"))
+        parent = by_id.get(key.removesuffix("_beton").removesuffix("_motorized"))
+        if parent is None and key.endswith("_motorized"):
+            continue
         if parent is None:
             number = project_number(row)
             candidates = by_number[number]

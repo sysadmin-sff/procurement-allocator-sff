@@ -263,3 +263,18 @@ it('switches the annual sheet totals without changing the original project data'
   fireEvent.click(checkbox);
   expect(screen.getByText('$987')).toBeInTheDocument();
 });
+
+it('shows Motorized status and dedicated CRM expenses', async () => {
+  const row = {
+    id: 'id:8_motorized', C: 'Example Motorized', F: 'Motorized', version: 2,
+    motor_status: 'Доставлено', Z: 133, origin_Z: 'crm', AB: 42, origin_AB: 'crm',
+  };
+  open('/installation/projects?month=11', {
+    ...sample,
+    crm: true,
+    months: sample.months.map((m) => ({ ...m, rows: [...m.rows, row] })),
+  });
+  expect(await screen.findByText('Доставлено')).toBeInTheDocument();
+  expect(screen.getByText('$133')).toHaveAttribute('title', expect.stringContaining('Цена закупки'));
+  expect(screen.getByText('$42')).toHaveAttribute('title', expect.stringContaining('Цена монтажа'));
+});

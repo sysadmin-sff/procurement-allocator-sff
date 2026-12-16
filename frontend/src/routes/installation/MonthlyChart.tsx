@@ -106,6 +106,7 @@ export default function MonthlyChart({
         n_3: '#258078',
         n_4: '#b76521',
         n_5: '#546886',
+        n_6: '#167b91',
       }
     : colors;
   const counts = keys[0] === 'count' || keys[0].startsWith('n_');

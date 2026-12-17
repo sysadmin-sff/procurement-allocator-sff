@@ -71,6 +71,8 @@ def can_access(user: User, module: str) -> bool:
         return False
     if user.effective_role == "superadmin":
         return True
+    if module == "installation" and user.effective_role == "admin":
+        return True
     if module in {"installation", "gantt"} and os.getenv(module.upper() + "_PUBLISHED") != "1":
         return False
     return user.effective_role in MODULE_ROLES[module]

@@ -21,9 +21,10 @@ def test_modules(role, expected, monkeypatch):
     user = User(email="other@example.com", role=role, is_active=True)
     for flag in ("GANTT_PUBLISHED", "INSTALLATION_PUBLISHED"):
         monkeypatch.delenv(flag, raising=False)
-    assert {m for m in MODULE_ROLES if can_access(user, m)} == expected - {"gantt", "installation"}
+    unpublished = {"installation"} if role == "accountant" else set()
+    assert {m for m in MODULE_ROLES if can_access(user, m)} == expected - {"gantt"} - unpublished
     monkeypatch.setenv("GANTT_PUBLISHED", "1")
-    assert {m for m in MODULE_ROLES if can_access(user, m)} == expected - {"installation"}
+    assert {m for m in MODULE_ROLES if can_access(user, m)} == expected - unpublished
     monkeypatch.setenv("INSTALLATION_PUBLISHED", "1")
     assert {m for m in MODULE_ROLES if can_access(user, m)} == expected
 
@@ -78,12 +79,54 @@ def all_modules():
         app.state.enabled_modules[:] = previous
 
 
-def test_accountant_modules_and_hidden_admin(make_user, make_session, monkeypatch, all_modules):
+def test_admin_sees_installation_before_accountant(
+    make_user, make_session, monkeypatch, all_modules
+):
     monkeypatch.delenv("INSTALLATION_PUBLISHED", raising=False)
     monkeypatch.delenv("GANTT_PUBLISHED", raising=False)
     client = client_for(make_session(make_user(role="accountant")))
     assert client.get("/auth/me").json()["modules"] == ["measurements"]
     admin = client_for(make_session(make_user(role="admin", email="admin@example.com")))
-    assert admin.get("/auth/me").json()["modules"] == ["procurement", "users", "measurements"]
+    assert admin.get("/auth/me").json()["modules"] == [
+        "procurement",
+        "users",
+        "measurements",
+        "installation",
+    ]
     monkeypatch.setenv("INSTALLATION_PUBLISHED", "1")
     assert client.get("/auth/me").json()["modules"] == ["measurements", "installation"]
+
+
+def test_admin_installation_api_without_publication(monkeypatch, make_user, make_session):
+    from fastapi import FastAPI
+
+    from app.installation.router import router
+
+    monkeypatch.setenv("INSTALLATION_PUBLISHED", "0")
+    api = FastAPI()
+    api.include_router(router)
+    api.dependency_overrides.update(app.dependency_overrides)
+    for role in ("admin", "accountant", "employee", "project_manager"):
+        user = make_user(role=role, email=f"{role}@example.com")
+        session = make_session(user)
+        with TestClient(api) as client:
+            client.cookies.set("session_id", str(session.id))
+            client.headers["X-CSRF-Token"] = session.csrf_token
+            report = client.get("/installation/report?include_history=true")
+            if role == "admin":
+                assert report.status_code == 200
+                assert report.json()["can_manage"] is False
+                assert report.json()["trash"] == []
+            else:
+                assert report.status_code == 403
+            for action in ("trash", "restore"):
+                assert (
+                    client.post(
+                        f"/installation/projects/id:123/{action}",
+                        json={"version": 1, "confirmed": True},
+                    ).status_code
+                    == 403
+                )
+    assert not can_access(
+        User(email="inactive@example.com", role="admin", is_active=False), "installation"
+    )

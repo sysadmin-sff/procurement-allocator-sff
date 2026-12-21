@@ -26,6 +26,7 @@ services:
       GANTT_PUBLISHED: "0"
       INSTALLATION_PUBLISHED: "0"
       GANTT_MOVES_ENABLED: "0"
+      GANTT_OWNER_MOVES: "proxy"
       GANTT_SYNC_ENABLED: "false"
     build:
       context: ./backend
@@ -36,6 +37,8 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+    volumes:
+      - gantt_socket:/run/gantt:ro
     # Published to the host loopback only (127.0.0.1), not 0.0.0.0 — reachable
     # from host-level nginx via localhost:8000, unreachable from outside the
     # host. See docker-compose vs. nginx placement note in DEPLOYMENT.md /
@@ -56,10 +59,34 @@ services:
     volumes:
       - ./deploy/frontend_dist:/frontend_dist
 
+  # ADR-0086. Only the owner can use the writer. No TCP listener.
+  gantt-writer:
+    profiles: ["gantt-live"]
+    image: procurement-allocator-sff-backend:latest
+    restart: unless-stopped
+    command: ["uvicorn", "app.gantt.writer:app", "--uds", "/run/gantt/move.sock", "--no-access-log"]
+    env_file:
+      - backend/.env
+      - backend/.env.measurements
+    environment:
+      GANTT_OWNER_MOVES: "writer"
+      GANTT_MOVES_ENABLED: "0"
+      GANTT_PUBLISHED: "0"
+    volumes:
+      - gantt_socket:/run/gantt
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-m", "app.gantt.writer"]
+      interval: 20s
+      timeout: 5s
+      retries: 3
+
   # Measurements module, ADR-0051 §1/§5. Started only with
   # `--profile measurements`; no main service depends on it. Same image as
   # backend. The amoCRM token lives only in backend/.env.measurements (git-
-  # ignored, server only), which is passed to this service alone.
+  # ignored, server only), shared with the CRM listener and owner writer.
   measurements-worker:
     build:
       context: ./backend
@@ -118,3 +145,4 @@ services:
 
 volumes:
   postgres_data:
+  gantt_socket:

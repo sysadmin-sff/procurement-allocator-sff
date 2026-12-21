@@ -87,7 +87,8 @@ def test_move(scenario):
         *((f"dop_crew_{i}", f"dop_date_{i}", f"dop_days_{i}") for i in range(1, 4)),
     ],
 )
-def test_endpoint_requires_admin_and_opt_in(login, api_db, monkeypatch, crew, day, days):
+@pytest.mark.parametrize("live", [False, True])
+def test_endpoint_requires_admin_and_opt_in(login, api_db, monkeypatch, crew, day, days, live):
     import copy
     from types import SimpleNamespace
 
@@ -137,13 +138,54 @@ def test_endpoint_requires_admin_and_opt_in(login, api_db, monkeypatch, crew, da
             if bar["work_id"] == str(work.id)
         ][0]
 
+    if live:
+        from app.models import User
+
+        monkeypatch.setenv("GANTT_OWNER_MOVES", "proxy")
+        monkeypatch.setattr(moves, "writer_ready", lambda: True)
+        monkeypatch.delenv("GANTT_MOVE_TEST_IDS")
+        monkeypatch.delenv("GANTT_MOVES_ENABLED")
+        assert not timeline(admin)["movable"]
+        assert admin.post(path, json=body).status_code == 403
+        admin = login("admin")
+        owner = db.get(User, api_db[1][-1])
+        monkeypatch.setattr("app.models.user.OWNER_EMAIL", owner.email)
+        assert owner.effective_role == "superadmin"
+        monkeypatch.setenv("MEASUREMENTS_AMO_BASE_URL", "https://example.amocrm.com")
+        monkeypatch.setenv("MEASUREMENTS_AMO_ACCESS_TOKEN", "mock")
     assert set(timeline(admin)["move_crew_ids"]) == {str(work.crew_id), str(target_id)}
     assert not timeline(login("project_manager"))["movable"]
     from uuid import uuid4
 
+    if live:
+        from app.auth.cookies import CSRF_HEADER, SESSION_COOKIE
+
+        def fake_writer(request):
+            assert request.url.path == f"/move/{work.id}"
+            assert request.headers[CSRF_HEADER] == admin.headers[CSRF_HEADER]
+            assert request.headers["cookie"] == f"{SESSION_COOKIE}={admin.cookies[SESSION_COOKIE]}"
+            assert json.loads(request.content)["crew_id"] == str(target_id)
+            return httpx.Response(409, json={"detail": "conflict"})
+
+        monkeypatch.setattr(
+            moves,
+            "writer_client",
+            lambda: httpx.Client(
+                transport=httpx.MockTransport(fake_writer), base_url="http://writer"
+            ),
+        )
+        proxied = admin.post(path, json=body)
+        assert proxied.status_code == 409 and proxied.json()["detail"] == "conflict"
+        monkeypatch.setenv("GANTT_OWNER_MOVES", "writer")
+        assert login("admin").post(path, json=body).status_code == 403
     assert admin.post(path, json={**body, "crew_id": str(uuid4())}).status_code == 422
 
+    account_id = 1
+
     def mock(request):
+        if request.url.path == "/api/v4/account":
+            assert live
+            return httpx.Response(200, json={"id": account_id})
         if request.method == "PATCH":
             changes = json.loads(request.content)["custom_fields_values"]
             assert [v["field_id"] for v in changes] == [field_id(day), field_id(crew)]
@@ -157,6 +199,9 @@ def test_endpoint_requires_admin_and_opt_in(login, api_db, monkeypatch, crew, da
         return httpx.Client(transport=httpx.MockTransport(mock), **kwargs)
 
     monkeypatch.setattr(moves, "httpx", SimpleNamespace(Client=client, HTTPError=httpx.HTTPError))
+    if live:
+        assert admin.post(path, json=body).status_code == 503
+        account_id = 32002014
     assert admin.post(path, json=body).status_code == 200
     assert work.crew_id == target_id
     assert work.start_date == date(2026, 12, 15)

@@ -1,15 +1,16 @@
-"""Opt-in test transfers. Never use the polling worker's credentials."""
+"""Scoped test transfers and owner-only live transfers (ADR-0086)."""
 
 import os
 import uuid
 from datetime import date, datetime, time, timezone
 
 import httpx
-from fastapi import Depends, HTTPException
+from fastapi import Depends, HTTPException, Request
 from pydantic import BaseModel, ConfigDict
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.auth.cookies import CSRF_HEADER, SESSION_COOKIE
 from app.core.database import get_db
 from app.gantt.access import require_gantt_view
 from app.gantt.config import ZONE, GanttSettings, _is_amo_url
@@ -64,15 +65,55 @@ def destinations(db, f, excluded):
     return {k: v for k, v in choices.items() if v is not None}
 
 
+SOCKET = "/run/gantt/move.sock"
+
+
+def writer_client():
+    return httpx.Client(
+        transport=httpx.HTTPTransport(uds=SOCKET), base_url="http://writer", timeout=40
+    )
+
+
+def writer_ready():
+    try:
+        with writer_client() as client:
+            return client.get("/health", timeout=1).status_code == 200
+    except httpx.HTTPError:
+        return False
+
+
+def forward_move(request, work_id, body):
+    try:
+        with writer_client() as client:
+            client.cookies.set(SESSION_COOKIE, request.cookies[SESSION_COOKIE])
+            response = client.post(
+                f"/move/{work_id}",
+                headers={CSRF_HEADER: request.headers[CSRF_HEADER]},
+                json=body.model_dump(mode="json"),
+            )
+            if response.status_code in (401, 403, 409, 422, 503):
+                raise HTTPException(response.status_code, response.json()["detail"])
+            response.raise_for_status()
+            if response.json() == {"ok": True}:
+                return {"ok": True}
+    except (httpx.HTTPError, ValueError, KeyError):
+        pass
+    raise HTTPException(502, "Нет подтверждения переноса. Проверьте сделку в amoCRM")
+
+
 def configure_moves(db, timeline, user):
     ids = allowed_ids()
-    if not ids or user.effective_role not in ("admin", "superadmin"):
+    live = os.getenv("GANTT_OWNER_MOVES") == "proxy"
+    if live:
+        if user.effective_role != "superadmin" or not writer_ready():
+            return
+    elif not ids or user.effective_role not in ("admin", "superadmin"):
         return
     f = GanttSettings(_env_file=None).fields
     settings = db.get(GanttSettingsRow, 1)
     choices = destinations(db, f, settings.no_concrete_values if settings else [])
     crews = [c for section in timeline.sections for c in section.crews]
-    bars = {b.work_id: b for c in crews for b in c.bars if b.lead_id in ids}
+    bars = {b.work_id: b for c in crews for b in c.bars if live or b.lead_id in ids}
     if not bars:
         return
     for w, raw in db.execute(
@@ -91,18 +132,26 @@ def configure_moves(db, timeline, user):
 def move_work(
     work_id: uuid.UUID,
     body: Move,
+    request: Request,
     db: Session = Depends(get_db),
     user=Depends(require_gantt_view),
 ):
     ids = allowed_ids()
-    if not ids or user.effective_role not in ("admin", "superadmin"):
+    mode = os.getenv("GANTT_OWNER_MOVES")
+    live = mode == "writer"
+    if mode in ("proxy", "writer"):
+        if user.effective_role != "superadmin":
+            raise HTTPException(403, "Перенос доступен только создателю")
+        if mode == "proxy":
+            return forward_move(request, work_id, body)
+    elif not ids or user.effective_role not in ("admin", "superadmin"):
         raise HTTPException(403, "Перенос выключен")
     lead_id = db.scalar(select(GanttWork.lead_id).where(GanttWork.id == work_id))
-    if lead_id not in ids:
+    if lead_id is None or (not live and lead_id not in ids):
         raise HTTPException(403, "Нет доступа к сделке")
     deal = db.get(GanttDeal, lead_id, with_for_update=True)
     w = db.get(GanttWork, work_id, with_for_update=True)
-    if not w or w.lead_id not in ids or w.flags or w.removed_at:
+    if not w or w.flags or w.removed_at:
         raise HTTPException(403, "Перенос недоступен для этой работы")
     if w.lead_id != lead_id or not w.days or not w.start_date:
         raise HTTPException(409, "Работа изменилась")
@@ -116,14 +165,22 @@ def move_work(
     enum = destinations(db, f, excluded).get((field, body.crew_id))
     if enum is None:
         raise HTTPException(422, "Для этой работы нет однозначной привязки бригады в CRM")
-    url = os.getenv("GANTT_MOVE_TEST_URL", "")
-    token = os.getenv("GANTT_MOVE_TEST_TOKEN")
+    if live:
+        url = os.getenv("MEASUREMENTS_AMO_BASE_URL", "")
+        token = os.getenv("MEASUREMENTS_AMO_ACCESS_TOKEN")
+    else:
+        url = os.getenv("GANTT_MOVE_TEST_URL", "")
+        token = os.getenv("GANTT_MOVE_TEST_TOKEN")
     if not token or not _is_amo_url(url):
-        raise HTTPException(503, "Тестовый контур не настроен")
+        raise HTTPException(503, "Интеграция amoCRM не настроена")
     try:
         with httpx.Client(
             base_url=url, headers={"Authorization": "Bearer " + token}, timeout=8, trust_env=False
         ) as client:
+            if live:
+                account = client.get("/api/v4/account").raise_for_status().json()
+                if str(account.get("id")) != "32002014":
+                    raise HTTPException(503, "Неверный аккаунт amoCRM")
             fresh = transfer(client, w, deal, body.start, enum, cfg)
     except (httpx.HTTPError, ValueError, KeyError, TypeError, OverflowError):
         raise HTTPException(

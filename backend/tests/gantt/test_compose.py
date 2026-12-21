@@ -54,3 +54,13 @@ def test_compose_private_preview(services):
     assert env["GANTT_PUBLISHED"] == env["INSTALLATION_PUBLISHED"] == "0"
     assert env["GANTT_MOVES_ENABLED"] == "0"
     assert env["GANTT_SYNC_ENABLED"] == "false"
+
+
+def test_owner_writer_is_an_isolated_profile(services):
+    writer = services["gantt-writer"]
+    assert writer["profiles"] == ["gantt-live"]
+    assert "ports" not in writer and "--uds" in writer["command"]
+    assert writer["environment"]["GANTT_OWNER_MOVES"] == "writer"
+    assert services["backend"]["environment"]["GANTT_OWNER_MOVES"] == "proxy"
+    assert services["backend"]["volumes"] == ["gantt_socket:/run/gantt:ro"]
+    assert writer["volumes"] == ["gantt_socket:/run/gantt"]

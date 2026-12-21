@@ -36,6 +36,7 @@ COPY alembic ./alembic
 COPY alembic.ini ./alembic.ini
 COPY data ./data
 
+RUN mkdir -p /run/gantt && chown app:app /run/gantt
 USER app
 
 # Binds 0.0.0.0 *inside the container* so other containers on the compose

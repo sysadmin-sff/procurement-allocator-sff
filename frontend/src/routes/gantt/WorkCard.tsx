@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { ganttApi, type GanttWorkCard } from '../../api/gantt';
-import { http } from '../../api/client';
+import { ChangeDialog, type Change } from './ChangeDialog';
 import { Button } from '../../components/Button';
 import { shiftDate } from './useGanttUrlState';
 import { ErrorBanner } from '../../components/ErrorBanner';
@@ -61,7 +61,7 @@ export function WorkCard({ workId, label, onClose, resizeVersion, reload }: Work
       {state.status === 'loading' && <div className={styles.synced}>Загрузка…</div>}
       {state.status === 'error' && <ErrorBanner error={state.error} />}
       {state.status === 'ready' && resizeVersion && state.card.days && state.card.start && (
-        <DurationEditor days={state.card.days} start={state.card.start} label={label}
+        <DurationEditor url={state.card.deal_url} crew={state.card.crew_name ?? 'ПЛАН'} days={state.card.days} start={state.card.start} label={label}
           workId={workId} version={resizeVersion} reload={reload} onClose={onClose} />
       )}
       {state.status === 'ready' && <CardBody card={state.card} />}
@@ -69,13 +69,13 @@ export function WorkCard({ workId, label, onClose, resizeVersion, reload }: Work
   );
 }
 
-function DurationEditor({ days, start, version, workId, label, reload, onClose }: WorkCardProps & {
-  days: number; start: string; version: string;
+function DurationEditor({ url, crew, days, start, version, workId, label, reload, onClose }: WorkCardProps & {
+  url: string; crew: string; days: number; start: string; version: string;
 }) {
   const input = useRef<HTMLInputElement>(null);
   const [value, setValue] = useState(String(days));
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState('');
+  const [change, setChange] = useState<Change>();
+  const saving = !!change;
   const n = Number(value);
   const valid = Number.isSafeInteger(n) && n >= 1 &&
     n <= 1 + (Date.parse('9999-12-31') - Date.parse(start)) / 86400000;
@@ -86,19 +86,14 @@ function DurationEditor({ days, start, version, workId, label, reload, onClose }
     else input.current.stepUp();
     setValue(input.current.value);
   }
-  async function save() {
-    if (!valid || n === days || saving ||
-        !window.confirm(label + ' · ' + days + ' → ' + n + ' дн. Окончание ' + finish + '. Сохранить в amoCRM?')) return;
-    setSaving(true);
-    try {
-      await http.post('/gantt/works/' + workId + '/move', { days: n, version });
-      onClose();
-    } catch (e) {
-      setError(e instanceof Error ? e.message : 'CRM не подтвердила длительность');
-    } finally {
-      setSaving(false);
-      reload();
-    }
+  function save() {
+    if (!valid || n === days || saving) return;
+    setChange({
+      workId, label, version, url,
+      before: { start, finish: shiftDate(start, 0, days - 1), crew },
+      after: { start, finish: shiftDate(start, 0, n - 1), crew },
+      patch: { days: n },
+    });
   }
   return (
     <div className={styles.duration}>
@@ -113,9 +108,16 @@ function DurationEditor({ days, start, version, workId, label, reload, onClose }
         <span>{valid ? 'До ' + finish : 'Введите целое число от 1'}</span>
       </div>
       {n !== days && <Button type="button" variant="primary" onClick={save} disabled={!valid || saving}>
-        {saving ? 'Сохранение…' : 'Сохранить в amoCRM'}
+        Сохранить в amoCRM
       </Button>}
-      {error && <div role="alert">{error}</div>}
+      {change && <ChangeDialog
+        change={change}
+        onDismiss={(refresh) => {
+          setChange(undefined);
+          if (refresh) { onClose(); reload(); }
+        }}
+        onSaved={() => { onClose(); reload(); }}
+      />}
     </div>
   );
 }

@@ -1,5 +1,6 @@
 """Scoped test transfers and owner-only live transfers (ADR-0086)."""
 
+import logging
 import os
 import uuid
 from datetime import date, datetime, time, timezone
@@ -17,6 +18,8 @@ from app.gantt.config import ZONE, GanttSettings, _is_amo_url
 from app.gantt.models import GanttCrew, GanttCrewBinding, GanttDeal, GanttSettingsRow, GanttWork
 from app.gantt.rules import _Values, norm_text, parse_days
 from app.gantt.store import apply_lead
+
+logger = logging.getLogger(__name__)
 
 
 class Move(BaseModel):
@@ -103,14 +106,14 @@ def forward_move(request, work_id, body):
                 headers={CSRF_HEADER: request.headers[CSRF_HEADER]},
                 json=body.model_dump(mode="json"),
             )
-            if response.status_code in (401, 403, 409, 422, 503):
+            if response.status_code in (401, 403, 409, 422, 502, 503):
                 raise HTTPException(response.status_code, response.json()["detail"])
             response.raise_for_status()
             if response.json() == {"ok": True}:
                 return {"ok": True}
     except (httpx.HTTPError, ValueError, KeyError):
         pass
-    raise HTTPException(502, "Нет подтверждения переноса. Проверьте сделку в amoCRM")
+    raise HTTPException(502, "Сервис записи не ответил. Проверьте сделку в amoCRM перед повтором.")
 
 
 def configure_moves(db, timeline, user):
@@ -204,9 +207,10 @@ def move_work(
                 if str(account.get("id")) != "32002014":
                     raise HTTPException(503, "Неверный аккаунт amoCRM")
             fresh = transfer(client, w, deal, start, enum, cfg, days)
-    except (httpx.HTTPError, ValueError, KeyError, TypeError, OverflowError):
+    except (httpx.HTTPError, ValueError, KeyError, TypeError, OverflowError) as exc:
+        logger.warning("Gantt preflight work=%s error=%s", work_id, type(exc).__name__)
         raise HTTPException(
-            502, "Нет подтверждения от CRM. Проверьте состояние перед повтором"
+            502, "Не удалось прочитать данные amoCRM. Изменение не отправлено."
         ) from None
     apply_lead(db, fresh, cfg, excluded, datetime.now(timezone.utc))
     if w.removed_at or w.start_date != start or w.crew_id != crew_id or w.days != days:
@@ -251,10 +255,31 @@ def transfer(client, w, deal, start, enum, cfg, days=None):
     if enum != previous:
         fields.append({"field_id": crew_field, "values": [{"enum_id": enum}]})
     if days != w.days:
-        value = str(days) if duration_field in f.dop_days else days
-        fields.append({"field_id": duration_field, "values": [{"value": value}]})
-    client.patch(path, json={"custom_fields_values": fields}).raise_for_status()
-    fresh, day, crew = read(days)
+        # amoCRM custom_fields_values uses a string for both numeric and text.
+        fields.append({"field_id": duration_field, "values": [{"value": str(days)}]})
+    stage = "patch"
+    try:
+        client.patch(path, json={"custom_fields_values": fields}).raise_for_status()
+        stage = "readback"
+        fresh, day, crew = read(days)
+    except (httpx.HTTPError, ValueError, KeyError, TypeError, OverflowError) as exc:
+        status = exc.response.status_code if isinstance(exc, httpx.HTTPStatusError) else None
+        logger.warning(
+            "Gantt %s lead=%s fields=%s status=%s error=%s",
+            stage,
+            w.lead_id,
+            [field["field_id"] for field in fields],
+            status,
+            type(exc).__name__,
+        )
+        if stage == "patch" and status in (400, 401, 403, 404, 422, 429):
+            raise HTTPException(502, f"amoCRM отклонила изменение (HTTP {status}).") from None
+        detail = (
+            "Запрос отправлен, но не удалось перечитать сделку."
+            if stage == "readback"
+            else "Нет ответа на запрос записи."
+        )
+        raise HTTPException(502, detail + " Проверьте сделку в amoCRM перед повтором.") from None
     if (day, crew) != (start, enum):
-        raise HTTPException(409, "CRM не подтвердила перенос")
+        raise HTTPException(409, "Изменение не совпало с данными amoCRM. Проверьте сделку.")
     return fresh

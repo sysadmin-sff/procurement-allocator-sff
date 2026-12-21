@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { http } from '../../api/client';
+import { ChangeDialog, type Change } from './ChangeDialog';
 import type { CSSProperties } from 'react';
 import type { GanttBar as GanttBarData, GanttDay, GanttPeriod, GanttTimeline } from '../../api/gantt';
 import { GanttBar } from './GanttBar';
@@ -43,12 +43,12 @@ function dayClass(day: GanttDay, base: string): string {
 export function GanttGrid({ timeline, search, selectedId, onSelect, reload }: GanttGridProps) {
   const [drag, setDrag] = useState<GanttBarData | null>(null);
   const [notice, setNotice] = useState('');
-  const [pending, setPending] = useState(false);
+  const [change, setChange] = useState<Change>();
   const [resizeCrew, setResizeCrew] = useState<string>();
   const [target, setTarget] = useState<{
     id: string; name: string; date: string; x: number; y: number;
   }>();
-  const permitted = (id: string, day: string) => !!drag && !pending && (
+  const permitted = (id: string, day: string) => !!drag && !change && (
     resizeCrew ? resizeCrew === id && day >= drag.start : drag.movable && drag.move_crew_ids?.includes(id)
   );
   const from = resizeCrew ? drag?.start : target?.date;
@@ -59,27 +59,21 @@ export function GanttGrid({ timeline, search, selectedId, onSelect, reload }: Ga
     setTarget(undefined);
     setResizeCrew(undefined);
   }
-  async function move(day: string, id: string, name: string) {
+  function move(day: string, id: string, name: string) {
     if (!drag || !permitted(id, day)) return;
     clearDrag();
     if (resizeCrew && day === drag.finish) return;
-    const prompt = resizeCrew
-      ? 'Изменить окончание ' + drag.label + ' с ' + formatDay(drag.finish) + ' на ' + formatDay(day) + '?'
-      : 'Перенести ' + drag.label + ' → ' + name + ' · ' + formatDay(day) + ' – ' +
-        formatDay(shiftDate(day, 0, drag.days - 1)) + ' (' + drag.days + ' дн.)?';
-    if (!window.confirm(prompt + ' Изменение сохранится в amoCRM.')) return;
-    setPending(true);
-    try {
-      await http.post('/gantt/works/' + drag.work_id + '/move', resizeCrew
-        ? { finish: day, version: drag.version }
-        : { crew_id: id, start: day, version: drag.version });
-      setNotice(resizeCrew ? 'Длительность сохранена в CRM' : 'Перенос подтверждён CRM');
-    } catch (e) {
-      setNotice(e instanceof Error ? e.message : 'Изменение не подтверждено');
-    } finally {
-      setPending(false);
-      reload?.();
-    }
+    const source = timeline.sections.flatMap((s) => s.crews)
+      .find((c) => c.bars.some((b) => b.work_id === drag.work_id));
+    if (!source || !drag.version) return;
+    const before = { start: drag.start, finish: drag.finish, crew: source.name };
+    setChange({
+      workId: drag.work_id, label: drag.label, url: drag.deal_url, version: drag.version,
+      before,
+      after: resizeCrew ? { ...before, finish: day }
+        : { start: day, finish: shiftDate(day, 0, drag.days - 1), crew: name },
+      patch: resizeCrew ? { finish: day } : { crew_id: id, start: day },
+    });
   }
   const period = timeline.period.kind;
   const compact = period === 'quarter';
@@ -93,6 +87,18 @@ export function GanttGrid({ timeline, search, selectedId, onSelect, reload }: Ga
 
   return (
     <div className={styles.scroller} data-period={period}>
+      {change && <ChangeDialog
+        change={change}
+        onDismiss={(refresh) => {
+          setChange(undefined);
+          if (refresh) reload?.();
+        }}
+        onSaved={() => {
+          setNotice('crew_id' in change.patch ? 'Перенос подтверждён CRM' : 'Длительность сохранена в CRM');
+          setChange(undefined);
+          reload?.();
+        }}
+      />}
       {target && from && until && drag && (
         <div className={styles.dragTip} style={{ left: target.x, top: target.y }} role="tooltip">
           <strong>{resizeCrew ? 'Окончание' : 'Начало'} · {formatDay(target.date)}</strong>
@@ -100,9 +106,9 @@ export function GanttGrid({ timeline, search, selectedId, onSelect, reload }: Ga
           <span>{drag.label} · {target.name}</span>
         </div>
       )}
-      {(notice || pending || drag) && !target && (
+      {(notice || drag) && !target && (
         <div role="status" className={styles.moveStatus}>
-          {pending ? 'Ожидание CRM…' : resizeCrew ? 'Выберите последний день работы' : drag ? 'Выберите дату начала в подсвеченной строке бригады' : notice}
+          {resizeCrew ? 'Выберите последний день работы' : drag ? 'Выберите дату начала в подсвеченной строке бригады' : notice}
         </div>
       )}
       <div className={styles.chart} role="table" aria-label={`Гант: ${timeline.period.label}`}>
@@ -206,7 +212,7 @@ export function GanttGrid({ timeline, search, selectedId, onSelect, reload }: Ga
                         marker={short.includes(bar) ? marker(short.indexOf(bar)) : undefined}
                         dragStart={(b, resize) => {
                           clearDrag();
-                          if (b && !pending) {
+                          if (b && !change) {
                             setNotice('');
                             setDrag(b);
                             if (resize) setResizeCrew(crew.id);

@@ -18,7 +18,9 @@ def test_disabled(monkeypatch):
     assert allowed_ids() == {15}
 
 
-@pytest.mark.parametrize("scenario", ["success", "stale", "timeout", "reject", "fact", "mismatch"])
+@pytest.mark.parametrize(
+    "scenario", ["success", "stale", "timeout", "reject", "fact", "mismatch", "readback"]
+)
 def test_move(scenario):
     cfg = GanttSettings(_env_file=None)
     f = cfg.fields
@@ -51,6 +53,8 @@ def test_move(scenario):
                 for item in patches[-1]:
                     fields[item["field_id"]] = item["values"][0]
             return httpx.Response(200)
+        if scenario == "readback" and patches:
+            return httpx.Response(503)
         return httpx.Response(
             200,
             json={
@@ -71,10 +75,14 @@ def test_move(scenario):
             assert len(patches) == 1
             assert {v["field_id"] for v in patches[0]} == {f.mount_plan, f.crew}
         else:
-            with pytest.raises(
-                httpx.HTTPError if scenario in ("timeout", "reject") else HTTPException
-            ):
+            with pytest.raises(HTTPException) as error:
                 transfer(*args)
+            if scenario == "readback":
+                assert "перечитать" in error.value.detail
+            if scenario == "reject":
+                assert "HTTP 403" in error.value.detail
+            if scenario == "timeout":
+                assert "перед повтором" in error.value.detail
             assert len(patches) == (0 if scenario in ("stale", "fact") else 1)
 
 
@@ -191,7 +199,7 @@ def test_endpoint_requires_admin_and_opt_in(login, api_db, monkeypatch, crew, da
             changes = json.loads(request.content)["custom_fields_values"]
             if lead["updated_at"] >= 31:
                 n = 5 if lead["updated_at"] == 31 else 1
-                value = str(n) if field_id(days) in cfg.fields.dop_days else n
+                value = str(n)
                 assert changes == [{"field_id": field_id(days), "values": [{"value": value}]}]
                 lead["custom_fields_values"][2] = changes[0]
                 lead["updated_at"] += 1

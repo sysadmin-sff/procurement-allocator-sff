@@ -48,6 +48,7 @@ export function GanttGrid({ timeline, search, selectedId, onSelect, reload }: Ga
     setTarget('');
     if (
       !drag?.movable ||
+      !drag.move_crew_ids?.includes(id) ||
       pending ||
       !window.confirm('Перенести ' + drag.label + ' → ' + name + ' · ' + day + ' (' + drag.days + ' дн.)?')
     )
@@ -81,7 +82,7 @@ export function GanttGrid({ timeline, search, selectedId, onSelect, reload }: Ga
     <div className={styles.scroller} data-period={period}>
       {(notice || pending || drag) && (
         <div role="status" className={styles.moveStatus}>
-          {pending ? 'Ожидание CRM…' : drag ? 'Отпустите на дате начала в строке бригады' : notice}
+          {pending ? 'Ожидание CRM…' : drag ? 'Выберите дату начала в подсвеченной строке бригады' : notice}
         </div>
       )}
       <div className={styles.chart} role="table" aria-label={`Гант: ${timeline.period.label}`}>
@@ -144,11 +145,13 @@ export function GanttGrid({ timeline, search, selectedId, onSelect, reload }: Ga
                       style={{
                         gridColumn: index + 3,
                         zIndex: drag ? 3 : undefined,
-                        background: target === crew.id + day.date ? '#94d4c2' : undefined,
+                        background: drag?.move_crew_ids?.includes(crew.id)
+                          ? target === crew.id + day.date ? '#94d4c2' : 'rgba(67, 160, 135, 0.12)'
+                          : undefined,
                       }}
                       data-drop-day={day.date}
                       onDragOver={(event) => {
-                        if (drag) {
+                        if (drag?.move_crew_ids?.includes(crew.id)) {
                           event.preventDefault();
                           setTarget(crew.id + day.date);
                         }

@@ -69,7 +69,7 @@ class LayoutWork:
 class LayoutCrew:
     id: str
     counts: bool
-    """True only for real crews: plan and test rows stay out of counters and overlaps."""
+    """All visible crews count except unassigned plan rows."""
 
 
 @dataclass

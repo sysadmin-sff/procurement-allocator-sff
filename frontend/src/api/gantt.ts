@@ -30,6 +30,7 @@ export interface GanttDay {
 
 export interface GanttBar {
   movable?: boolean;
+  move_crew_ids?: string[];
   version?: string;
   work_id: string;
   lead_id: number;

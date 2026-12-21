@@ -109,8 +109,8 @@ def test_timeline_month_basic(seeded, login):
     assert bars["#1"]["status"] == "Утвержден"
     assert bars["#1"]["materials_status"] == "Заказано"
     assert bars["#1"]["deal_url"] == "https://screenfactory.amocrm.ru/leads/detail/1"
-    assert body["per_day"][:3] == [2, 2, 1]  # Бригада 1 + Рори; ПЛАН and test rows excluded
-    assert body["period_crew_days"] == 5 + 2  # Бригада 1 (1–5) + Рори (1–2 within December)
+    assert body["per_day"][:3] == [2, 2, 1]  # Бригада 1 + Рори; ПЛАН excluded
+    assert body["period_crew_days"] == 5 + 2 + 1  # Бригада 1, Рори, Бригада - Тест
     assert body["show_overlaps"] is False
     assert "overlap" not in bars["#1"] or bars["#1"]["overlap"] is False
 
@@ -136,10 +136,13 @@ def test_hidden_status_not_shown(seeded, login):
     assert crews["Бригада 2"]["bars"] == []
 
 
-def test_test_crews_hidden_by_default(seeded, login):
+def test_test_crews_count_by_default(seeded, login):
     client = login()
-    assert "Бригада - Тест" not in crews_by_name(client.get("/gantt/timeline", params=DEC).json())
-    shown = client.get("/gantt/timeline", params={**DEC, "include_test": "true"}).json()
+    shown = client.get("/gantt/timeline", params=DEC).json()
+    hidden = client.get("/gantt/timeline", params={**DEC, "include_test": "false"}).json()
+    assert "Бригада - Тест" not in crews_by_name(hidden)
+    assert shown["per_day"][4] == 2
+    assert hidden["per_day"][4] == 1
     assert len(crews_by_name(shown)["Бригада - Тест"]["bars"]) == 1
 
 

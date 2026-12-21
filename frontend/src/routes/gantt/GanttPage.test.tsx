@@ -2,7 +2,7 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { ApiError } from '../../api/client';
+import { ApiError, http } from '../../api/client';
 import { ganttApi } from '../../api/gantt';
 import type { CurrentUser } from '../../api/types';
 import { AuthContext } from '../../auth/AuthContext';
@@ -111,8 +111,49 @@ describe('GanttPage', () => {
     expect(screen.getByRole('button', { name: 'Следующий период' })).toBeEnabled();
   });
 
+  it('includes test crews until explicitly hidden', async () => {
+    renderPage();
+    const toggle = await screen.findByRole('checkbox', { name: 'Тестовые бригады' });
+    expect(toggle).toBeChecked();
+    await userEvent.click(toggle);
+    expect(currentSearch().get('test')).toBe('0');
+    await waitFor(() => expect(timelineMock).toHaveBeenCalledWith({ period: 'month', include_test: false }));
+    await userEvent.click(toggle);
+    expect(currentSearch().has('test')).toBe(false);
+  });
+
+  it('only submits a confirmed additional work move to a compatible crew', async () => {
+    const data = monthTimeline();
+    const version = '2026-12-14T13:00:00Z';
+    Object.assign(data.sections[0].crews[0].bars[1], {
+      movable: true, version, move_crew_ids: ['c-shamil'],
+    });
+    timelineMock.mockResolvedValue(data);
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
+    const post = vi.spyOn(http, 'post').mockResolvedValue({ ok: true });
+    try {
+      const { container } = renderPage();
+      const bar = await screen.findByRole('button', { name: '#4690 доп 1' });
+      expect(bar).toHaveAttribute('draggable', 'true');
+      const cells = container.querySelectorAll('[data-drop-day="2026-12-02"]');
+      fireEvent.dragStart(bar, { dataTransfer: { setData: vi.fn() } });
+      fireEvent.drop(cells[1]);
+      expect(confirm).not.toHaveBeenCalled();
+      expect(post).not.toHaveBeenCalled();
+      fireEvent.drop(cells[0]);
+      expect(post).toHaveBeenCalledWith('/gantt/works/w-4690-dop/move', {
+        crew_id: 'c-shamil', start: '2026-12-02', version,
+      });
+      fireEvent.dragEnd(bar);
+      await screen.findByText('Перенос подтверждён CRM');
+    } finally {
+      confirm.mockRestore();
+      post.mockRestore();
+    }
+  });
+
   it('passes filters from the URL to the API', async () => {
-    renderPage('/gantt?section=s-mount&group=g-dop&region=Miami&type=dop&test=1');
+    renderPage('/gantt?section=s-mount&group=g-dop&region=Miami&type=dop&test=0');
 
     await screen.findByRole('heading', { name: /Декабрь 2026/ });
     expect(timelineMock).toHaveBeenCalledWith({
@@ -121,7 +162,7 @@ describe('GanttPage', () => {
       group_id: ['g-dop'],
       region: ['Miami'],
       work_type: 'dop',
-      include_test: true,
+      include_test: false,
     });
   });
 

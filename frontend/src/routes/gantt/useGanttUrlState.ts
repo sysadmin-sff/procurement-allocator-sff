@@ -41,7 +41,7 @@ export function readGanttView(params: URLSearchParams): GanttViewState {
     region: list(params, 'region'),
     type: TYPES.find((t) => t === params.get('type')) ?? 'all',
     q: params.get('q') ?? '',
-    test: params.get('test') === '1',
+    test: params.get('test') !== '0',
   };
 }
 
@@ -54,7 +54,7 @@ export function timelineQuery(view: GanttViewState): GanttTimelineQuery {
   if (view.group.length) query.group_id = view.group;
   if (view.region.length) query.region = view.region;
   if (view.type !== 'all') query.work_type = view.type;
-  if (view.test) query.include_test = true;
+  if (!view.test) query.include_test = false;
   return query;
 }
 

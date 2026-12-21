@@ -15,10 +15,11 @@ def number(value):
 
 def kind(label):
     text = label.lower()
+    extra = re.search(r"(?:dop|доп)[ _-]*(\d*)", text)
     if "beton" in text or "бетон" in text:
-        return "concrete"
-    if "dop" in text or "доп" in text:
-        return "dop"
+        return "dop_concrete" if extra else "concrete"
+    if extra:
+        return "dop" + extra[1]
     return "mount"
 
 
@@ -54,7 +55,7 @@ def compare(stream):
             if row[0]:
                 crew = norm(row[0])
             for day, val in enumerate(row[2:], 1):
-                if "#" in str(val):
+                if isinstance(val, str) and re.match(r"^\s*#?\d+", val):
                     seen[month, day, number(val), kind(str(val)), crew] += 1
 
         def without_crew(values):

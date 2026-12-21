@@ -195,7 +195,7 @@ export function GanttToolbar({
           <input
             type="checkbox"
             checked={view.test}
-            onChange={(event) => update({ test: event.target.checked ? '1' : undefined })}
+            onChange={(event) => update({ test: event.target.checked ? undefined : '0' })}
           />
           Тестовые бригады
         </label>

@@ -14,7 +14,7 @@ from app.gantt.access import require_gantt_view
 from app.gantt.config import ZONE
 from app.gantt.layout import Period
 from app.gantt.models import GanttCrew, GanttDeal, GanttSyncLog, GanttSyncState, GanttWork
-from app.gantt.moves import allowed_ids, move_work
+from app.gantt.moves import configure_moves, move_work
 from app.gantt.statuses import resolve_group
 from app.gantt.timeline import (
     TimelineOut,
@@ -140,8 +140,9 @@ def get_timeline(
     group_id: list[uuid.UUID] = Query(default=[]),
     region: list[str] = Query(default=[]),
     work_type: Literal["all", "main", "dop"] = "all",
-    include_test: bool = False,
+    include_test: bool = True,
     include_hidden: bool = False,
+    user=Depends(require_gantt_view),
     db: Session = Depends(get_db),
 ) -> TimelineOut:
     params = TimelineParams(
@@ -156,11 +157,7 @@ def get_timeline(
         include_hidden=include_hidden,
     )
     result = load_timeline(db, params, today_new_york())
-    ids = allowed_ids()
-    for section in result.sections:
-        for crew in section.crews:
-            for bar in crew.bars:
-                bar.movable = bar.kind == "mount" and bar.lead_id in ids
+    configure_moves(db, result, user)
     return result
 
 

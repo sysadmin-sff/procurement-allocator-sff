@@ -58,7 +58,7 @@ class TimelineParams:
     group_ids: list[uuid.UUID] = field(default_factory=list)
     regions: list[str] = field(default_factory=list)
     work_type: Literal["all", "main", "dop"] = "all"
-    include_test: bool = False
+    include_test: bool = True
     include_hidden: bool = False
 
 
@@ -79,6 +79,7 @@ class DayOut(BaseModel):
 
 class BarOut(BaseModel):
     movable: bool = False
+    move_crew_ids: list[uuid.UUID] = []
     version: datetime | None = None
     work_id: uuid.UUID
     lead_id: int
@@ -334,7 +335,7 @@ def load_timeline(db: Session, params: TimelineParams, today: date) -> TimelineO
 
     by_id = {str(item.work.id): item for item in active}
     layout = build_layout(
-        [LayoutCrew(id=str(crew.id), counts=crew.kind == "crew") for crew in shown_crews],
+        [LayoutCrew(id=str(crew.id), counts=crew.kind != "plan") for crew in shown_crews],
         [
             LayoutWork(
                 id=key, crew_id=str(item.crew_id), start=item.work.start_date, finish=item.finish

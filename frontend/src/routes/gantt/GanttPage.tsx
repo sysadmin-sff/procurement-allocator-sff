@@ -73,6 +73,8 @@ export function GanttPage() {
   }, [refresh]);
   const known = useKnownOptions(timeline);
   const [selected, setSelected] = useState<GanttBarData | null>(null);
+  const activeBar = selected && timeline?.sections.flatMap((s) => s.crews)
+    .flatMap((c) => c.bars).find((bar) => bar.work_id === selected.work_id);
   const gridRef = useRef<HTMLDivElement>(null);
 
   const regions = timeline?.regions ?? [];
@@ -120,7 +122,16 @@ export function GanttPage() {
           />
         )}
       </div>
-      {selected && <WorkCard key={timeline?.synced_at} workId={selected.work_id} label={selected.label} onClose={closeCard} />}
+      {selected && (
+        <WorkCard
+          key={selected.work_id + (activeBar?.version ?? timeline?.synced_at)}
+          workId={selected.work_id}
+          label={selected.label}
+          resizeVersion={activeBar?.resizable ? activeBar.version : undefined}
+          reload={refresh}
+          onClose={closeCard}
+        />
+      )}
     </div>
   );
 }

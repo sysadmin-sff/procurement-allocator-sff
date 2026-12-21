@@ -8,7 +8,7 @@ interface GanttBarProps {
   compact: boolean;
   marker?: string;
   caption?: string;
-  dragStart?: (bar: GanttBarData | null) => void;
+  dragStart?: (bar: GanttBarData | null, resize?: boolean) => void;
   match: boolean;
   dim: boolean;
   selected: boolean;
@@ -55,6 +55,19 @@ export function GanttBar({
       data-dim={dim ? 'true' : undefined}
       onClick={() => onSelect(bar)}
     >
+      {bar.resizable && !bar.cut_right && (
+        <span
+          draggable
+          className={styles.resizeHandle}
+          title="Потяните за край, чтобы изменить дату окончания"
+          data-resize={bar.work_id}
+          onDragStart={(event) => {
+            event.stopPropagation();
+            event.dataTransfer.setData('text/plain', bar.work_id);
+            dragStart?.(bar, true);
+          }}
+        />
+      )}
       {!marker && bar.cut_left && <span className={styles.cut}>◀</span>}
       <span className={styles.barLabel}>
         {caption ?? marker ?? (compact ? bar.label.replace('#', '') : bar.label)}

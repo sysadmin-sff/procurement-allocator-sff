@@ -3,7 +3,8 @@ import { http } from '../../api/client';
 import type { CSSProperties } from 'react';
 import type { GanttBar as GanttBarData, GanttDay, GanttPeriod, GanttTimeline } from '../../api/gantt';
 import { GanttBar } from './GanttBar';
-import { matchesSearch } from './format';
+import { shiftDate } from './useGanttUrlState';
+import { formatDay, matchesSearch } from './format';
 import styles from './Gantt.module.css';
 
 /* The chart is one scroll box: every row is its own CSS grid with the same
@@ -43,26 +44,38 @@ export function GanttGrid({ timeline, search, selectedId, onSelect, reload }: Ga
   const [drag, setDrag] = useState<GanttBarData | null>(null);
   const [notice, setNotice] = useState('');
   const [pending, setPending] = useState(false);
-  const [target, setTarget] = useState('');
+  const [resizeCrew, setResizeCrew] = useState<string>();
+  const [target, setTarget] = useState<{
+    id: string; name: string; date: string; x: number; y: number;
+  }>();
+  const permitted = (id: string, day: string) => !!drag && !pending && (
+    resizeCrew ? resizeCrew === id && day >= drag.start : drag.movable && drag.move_crew_ids?.includes(id)
+  );
+  const from = resizeCrew ? drag?.start : target?.date;
+  const until = resizeCrew ? target?.date :
+    target && drag ? shiftDate(target.date, 0, drag.days - 1) : undefined;
+  function clearDrag() {
+    setDrag(null);
+    setTarget(undefined);
+    setResizeCrew(undefined);
+  }
   async function move(day: string, id: string, name: string) {
-    setTarget('');
-    if (
-      !drag?.movable ||
-      !drag.move_crew_ids?.includes(id) ||
-      pending ||
-      !window.confirm('Перенести ' + drag.label + ' → ' + name + ' · ' + day + ' (' + drag.days + ' дн.)?')
-    )
-      return;
+    if (!drag || !permitted(id, day)) return;
+    clearDrag();
+    if (resizeCrew && day === drag.finish) return;
+    const prompt = resizeCrew
+      ? 'Изменить окончание ' + drag.label + ' с ' + formatDay(drag.finish) + ' на ' + formatDay(day) + '?'
+      : 'Перенести ' + drag.label + ' → ' + name + ' · ' + formatDay(day) + ' – ' +
+        formatDay(shiftDate(day, 0, drag.days - 1)) + ' (' + drag.days + ' дн.)?';
+    if (!window.confirm(prompt + ' Изменение сохранится в amoCRM.')) return;
     setPending(true);
     try {
-      await http.post('/gantt/works/' + drag.work_id + '/move', {
-        crew_id: id,
-        start: day,
-        version: drag.version,
-      });
-      setNotice('Перенос подтверждён CRM');
+      await http.post('/gantt/works/' + drag.work_id + '/move', resizeCrew
+        ? { finish: day, version: drag.version }
+        : { crew_id: id, start: day, version: drag.version });
+      setNotice(resizeCrew ? 'Длительность сохранена в CRM' : 'Перенос подтверждён CRM');
     } catch (e) {
-      setNotice(e instanceof Error ? e.message : 'Перенос не подтверждён');
+      setNotice(e instanceof Error ? e.message : 'Изменение не подтверждено');
     } finally {
       setPending(false);
       reload?.();
@@ -80,9 +93,16 @@ export function GanttGrid({ timeline, search, selectedId, onSelect, reload }: Ga
 
   return (
     <div className={styles.scroller} data-period={period}>
-      {(notice || pending || drag) && (
+      {target && from && until && drag && (
+        <div className={styles.dragTip} style={{ left: target.x, top: target.y }} role="tooltip">
+          <strong>{resizeCrew ? 'Окончание' : 'Начало'} · {formatDay(target.date)}</strong>
+          <span>{formatDay(from)} – {formatDay(until)}</span>
+          <span>{drag.label} · {target.name}</span>
+        </div>
+      )}
+      {(notice || pending || drag) && !target && (
         <div role="status" className={styles.moveStatus}>
-          {pending ? 'Ожидание CRM…' : drag ? 'Выберите дату начала в подсвеченной строке бригады' : notice}
+          {pending ? 'Ожидание CRM…' : resizeCrew ? 'Выберите последний день работы' : drag ? 'Выберите дату начала в подсвеченной строке бригады' : notice}
         </div>
       )}
       <div className={styles.chart} role="table" aria-label={`Гант: ${timeline.period.label}`}>
@@ -99,6 +119,7 @@ export function GanttGrid({ timeline, search, selectedId, onSelect, reload }: Ga
               className={dayClass(day, styles.dayHead)}
               role="columnheader"
               data-date={day.date}
+              data-focus={target?.date === day.date || undefined}
               title={day.date}
             >
               <span className={styles.dayNumber}>{day.day}</span>
@@ -144,18 +165,29 @@ export function GanttGrid({ timeline, search, selectedId, onSelect, reload }: Ga
                       className={dayClass(day, styles.dayBg)}
                       style={{
                         gridColumn: index + 3,
-                        zIndex: drag ? 3 : undefined,
-                        background: drag?.move_crew_ids?.includes(crew.id)
-                          ? target === crew.id + day.date ? '#94d4c2' : 'rgba(67, 160, 135, 0.12)'
-                          : undefined,
+                        zIndex: drag ? 2 : undefined,
                       }}
+                      data-drag={drag ? 'true' : undefined}
+                      data-focus={target?.date === day.date || undefined}
+                      data-range={target?.id === crew.id && from && until &&
+                        day.date >= from && day.date <= until || undefined}
+                      data-allowed={permitted(crew.id, day.date) || undefined}
                       data-drop-day={day.date}
                       onDragOver={(event) => {
-                        if (drag?.move_crew_ids?.includes(crew.id)) {
-                          event.preventDefault();
-                          setTarget(crew.id + day.date);
+                        if (!permitted(crew.id, day.date)) {
+                          setTarget(undefined);
+                          return;
                         }
+                        event.preventDefault();
+                        const rect = event.currentTarget.getBoundingClientRect();
+                        const x = Math.max(8, Math.min(rect.left + rect.width / 2 - 118, window.innerWidth - 244));
+                        const y = rect.top > 110 ? rect.top - 98 : rect.bottom + 10;
+                        setTarget((prev) => prev?.id === crew.id && prev.date === day.date &&
+                          prev.x === x && prev.y === y ? prev :
+                          { id: crew.id, name: crew.name, date: day.date, x, y });
                       }}
+                      onDragLeave={() => setTarget((prev) =>
+                        prev?.id === crew.id && prev.date === day.date ? undefined : prev)}
                       onDrop={(event) => {
                         event.preventDefault();
                         void move(day.date, crew.id, crew.name);
@@ -172,9 +204,13 @@ export function GanttGrid({ timeline, search, selectedId, onSelect, reload }: Ga
                         compact={compact}
                         caption={monthCaption(bar, period)}
                         marker={short.includes(bar) ? marker(short.indexOf(bar)) : undefined}
-                        dragStart={(b) => {
-                          setDrag(b);
-                          setTarget('');
+                        dragStart={(b, resize) => {
+                          clearDrag();
+                          if (b && !pending) {
+                            setNotice('');
+                            setDrag(b);
+                            if (resize) setResizeCrew(crew.id);
+                          }
                         }}
                         match={match}
                         dim={searching && !match}
@@ -213,6 +249,7 @@ export function GanttGrid({ timeline, search, selectedId, onSelect, reload }: Ga
             <div
               key={timeline.days[index]?.date ?? index}
               className={dayClass(timeline.days[index], styles.dayFoot)}
+              data-focus={target?.date === timeline.days[index].date || undefined}
               role="cell"
             >
               {count || '·'}

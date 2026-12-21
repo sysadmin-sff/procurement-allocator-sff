@@ -153,6 +153,7 @@ def test_endpoint_requires_admin_and_opt_in(login, api_db, monkeypatch, crew, da
         assert owner.effective_role == "superadmin"
         monkeypatch.setenv("MEASUREMENTS_AMO_BASE_URL", "https://example.amocrm.com")
         monkeypatch.setenv("MEASUREMENTS_AMO_ACCESS_TOKEN", "mock")
+    assert timeline(admin)["resizable"]
     assert set(timeline(admin)["move_crew_ids"]) == {str(work.crew_id), str(target_id)}
     assert not timeline(login("project_manager"))["movable"]
     from uuid import uuid4
@@ -188,6 +189,13 @@ def test_endpoint_requires_admin_and_opt_in(login, api_db, monkeypatch, crew, da
             return httpx.Response(200, json={"id": account_id})
         if request.method == "PATCH":
             changes = json.loads(request.content)["custom_fields_values"]
+            if lead["updated_at"] >= 31:
+                n = 5 if lead["updated_at"] == 31 else 1
+                value = str(n) if field_id(days) in cfg.fields.dop_days else n
+                assert changes == [{"field_id": field_id(days), "values": [{"value": value}]}]
+                lead["custom_fields_values"][2] = changes[0]
+                lead["updated_at"] += 1
+                return httpx.Response(200, json=lead)
             assert [v["field_id"] for v in changes] == [field_id(day), field_id(crew)]
             assert changes[1]["values"] == [{"enum_id": 8}]
             lead["custom_fields_values"][0] = target["custom_fields_values"][0]
@@ -206,7 +214,17 @@ def test_endpoint_requires_admin_and_opt_in(login, api_db, monkeypatch, crew, da
     assert work.crew_id == target_id
     assert work.start_date == date(2026, 12, 15)
     assert admin.post(path, json=body).status_code == 409
-    lead["updated_at"] = 32
+    version = work.updated_at.isoformat()
+    for invalid in ({"days": 0}, {"days": 1.2}, {"finish": "2026-12-14"}, {**body, "days": 2}):
+        assert admin.post(path, json={**invalid, "version": version}).status_code == 422
+    end = {"finish": "2026-12-19", "version": version}
+    assert admin.post(path, json=end).status_code == 200
+    assert work.days == 5
+    assert admin.post(path, json=end).status_code == 409
+    one = {"days": 1, "version": work.updated_at.isoformat()}
+    assert admin.post(path, json=one).status_code == 200
+    assert work.days == 1 and work.crew_id == target_id and work.start_date == date(2026, 12, 15)
+    lead["updated_at"] = 34
     lead["custom_fields_values"][1]["values"][0]["value"] += 86400
     apply_lead(db, lead, cfg, [], datetime.now(timezone.utc))
     assert work.start_date == date(2026, 12, 16)

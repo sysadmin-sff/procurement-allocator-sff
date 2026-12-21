@@ -140,12 +140,75 @@ describe('GanttPage', () => {
       fireEvent.drop(cells[1]);
       expect(confirm).not.toHaveBeenCalled();
       expect(post).not.toHaveBeenCalled();
+      fireEvent.dragOver(cells[0]);
+      expect(screen.getByRole('tooltip')).toHaveTextContent('Начало · 02.12.2026');
+      expect(screen.getByRole('tooltip')).toHaveTextContent('02.12.2026 – 03.12.2026');
+      expect(container.querySelectorAll('[data-range="true"]')).toHaveLength(2);
       fireEvent.drop(cells[0]);
       expect(post).toHaveBeenCalledWith('/gantt/works/w-4690-dop/move', {
         crew_id: 'c-shamil', start: '2026-12-02', version,
       });
       fireEvent.dragEnd(bar);
       await screen.findByText('Перенос подтверждён CRM');
+    } finally {
+      confirm.mockRestore();
+      post.mockRestore();
+    }
+  });
+
+  it('resizes at the right edge without changing crew or start', async () => {
+    const data = monthTimeline();
+    const version = '2026-12-14T13:00:00Z';
+    Object.assign(data.sections[0].crews[0].bars[0], {
+      movable: true, resizable: true, version, move_crew_ids: ['c-shamil', 'c-rory'],
+    });
+    timelineMock.mockResolvedValue(data);
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
+    const post = vi.spyOn(http, 'post').mockResolvedValue({ ok: true });
+    try {
+      const { container } = renderPage();
+      await screen.findByRole('button', { name: '#4672' });
+      const handle = container.querySelector('[data-resize="w-4672"]')!;
+      const cells = container.querySelectorAll('[data-drop-day="2026-12-03"]');
+      fireEvent.dragStart(handle, { dataTransfer: { setData: vi.fn() } });
+      fireEvent.drop(cells[1]);
+      expect(post).not.toHaveBeenCalled();
+      fireEvent.dragOver(cells[0]);
+      expect(screen.getByRole('tooltip')).toHaveTextContent('Окончание · 03.12.2026');
+      expect(container.querySelectorAll('[data-range="true"]')).toHaveLength(3);
+      fireEvent.drop(cells[0]);
+      expect(post).toHaveBeenCalledWith('/gantt/works/w-4672/move', {
+        finish: '2026-12-03', version,
+      });
+      await screen.findByText('Длительность сохранена в CRM');
+      expect(screen.queryByRole('tooltip')).toBeNull();
+    } finally {
+      confirm.mockRestore();
+      post.mockRestore();
+    }
+  });
+
+  it('changes days in the card only after confirmation', async () => {
+    const data = monthTimeline();
+    const version = '2026-12-14T13:00:00Z';
+    Object.assign(data.sections[0].crews[0].bars[0], { resizable: true, version });
+    timelineMock.mockResolvedValue(data);
+    workMock.mockResolvedValue(workCard());
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValue(true);
+    const post = vi.spyOn(http, 'post').mockResolvedValue({ ok: true });
+    try {
+      renderPage();
+      await userEvent.click(await screen.findByRole('button', { name: '#4672' }));
+      const field = await screen.findByLabelText('Длительность, дней');
+      await userEvent.click(screen.getByLabelText('Уменьшить на день'));
+      expect(field).toHaveValue(4);
+      await userEvent.click(screen.getByText('Сохранить в amoCRM'));
+      expect(post).not.toHaveBeenCalled();
+      await userEvent.click(screen.getByLabelText('Увеличить на день'));
+      await userEvent.click(screen.getByLabelText('Увеличить на день'));
+      expect(field).toHaveValue(6);
+      await userEvent.click(screen.getByText('Сохранить в amoCRM'));
+      expect(post).toHaveBeenCalledWith('/gantt/works/w-4672/move', { days: 6, version });
     } finally {
       confirm.mockRestore();
       post.mockRestore();

@@ -344,6 +344,7 @@ a.toolButton {
 }
 
 .bar {
+  position: relative;
   z-index: 1;
   display: flex;
   align-items: center;
@@ -386,6 +387,104 @@ a.toolButton {
   border-radius: 4px;
   padding: 1px 4px;
 }
+.resizeHandle {
+  position: absolute;
+  inset: 0 0 0 auto;
+  width: 9px;
+  cursor: ew-resize;
+  display: grid;
+  place-items: center;
+  opacity: 0.66;
+}
+.resizeHandle::after {
+  content: '';
+  height: 55%;
+  width: 2px;
+  border-inline: 1px solid currentColor;
+}
+.resizeHandle:hover {
+  background: rgb(0 0 0 / 22%);
+  opacity: 1;
+}
+.scroller[data-period='quarter'] .resizeHandle {
+  width: 5px;
+}
+.dayBg[data-drag] {
+  border-left-color: #a9bed0;
+  box-shadow: inset 0 -1px #c5d2df;
+}
+.dayBg[data-allowed] {
+  background-color: rgb(21 141 122 / 7%);
+}
+.dayBg[data-focus] {
+  background-color: rgb(37 99 235 / 12%);
+  border-inline: 1px solid #588bd9;
+}
+.dayBg[data-range] {
+  background-color: rgb(0 145 120 / 29%);
+  box-shadow: inset 0 2px #087768, inset 0 -2px #087768;
+}
+.dayBg[data-range][data-focus] {
+  outline: 2px solid #07594f;
+  outline-offset: -2px;
+  background-color: rgb(0 139 113 / 44%);
+}
+.dayHead[data-focus], .dayFoot[data-focus] {
+  background: #07594f;
+  color: white;
+}
+.dayHead[data-focus] span { color: inherit; }
+.dragTip {
+  position: fixed;
+  z-index: 50;
+  pointer-events: none;
+  display: grid;
+  gap: 3px;
+  width: 236px;
+  padding: 10px 14px;
+  border-radius: 10px;
+  box-sizing: border-box;
+  color: #fff;
+  background: #123846;
+  box-shadow: 0 5px 18px rgb(15 43 62 / 22%);
+  font: 13px/18px var(--font-body);
+  font-variant-numeric: tabular-nums;
+}
+.dragTip strong { font-size: 15px; }
+.dragTip span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: #d4efeb;
+}
+.duration {
+  display: grid;
+  gap: 10px;
+  margin-bottom: 16px;
+  font-size: 14px;
+}
+.duration > div {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.duration input, .duration > div button {
+  box-sizing: border-box;
+  height: 34px;
+  width: 36px;
+  border: 1px solid var(--color-border);
+  border-radius: 7px;
+  background: var(--color-surface);
+  font: inherit;
+  text-align: center;
+}
+.duration input { width: 64px; }
+.duration > div button { font-size: 19px; cursor: pointer; }
+.duration > div button:disabled { opacity: .45; cursor: default; }
+.duration span { color: var(--color-text-secondary); }
+.duration [role='alert'] { color: var(--color-danger); }
+
 .moveStatus {
   position: absolute;
   z-index: 7;

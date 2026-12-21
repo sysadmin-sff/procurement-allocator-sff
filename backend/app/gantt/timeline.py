@@ -79,6 +79,7 @@ class DayOut(BaseModel):
 
 class BarOut(BaseModel):
     movable: bool = False
+    resizable: bool = False
     move_crew_ids: list[uuid.UUID] = []
     version: datetime | None = None
     work_id: uuid.UUID

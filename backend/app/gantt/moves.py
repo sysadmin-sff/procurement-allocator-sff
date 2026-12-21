@@ -6,7 +6,7 @@ from datetime import date, datetime, time, timezone
 
 import httpx
 from fastapi import Depends, HTTPException, Request
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -23,6 +23,18 @@ class Move(BaseModel):
     model_config = ConfigDict(extra="forbid")
     start: date
     crew_id: uuid.UUID
+    version: datetime
+
+
+class ResizeDays(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    days: int = Field(strict=True, ge=1)
+    version: datetime
+
+
+class ResizeEnd(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    finish: date
     version: datetime
 
 
@@ -125,13 +137,14 @@ def configure_moves(db, timeline, user):
             continue
         field = move_fields(w, f)[2]
         bar = bars[w.id]
+        bar.resizable = True
         bar.move_crew_ids = [c.id for c in crews if (field, c.id) in choices]
         bar.movable = bool(bar.move_crew_ids)
 
 
 def move_work(
     work_id: uuid.UUID,
-    body: Move,
+    body: Move | ResizeDays | ResizeEnd,
     request: Request,
     db: Session = Depends(get_db),
     user=Depends(require_gantt_view),
@@ -161,10 +174,19 @@ def move_work(
     f = cfg.fields
     settings = db.get(GanttSettingsRow, 1)
     excluded = settings.no_concrete_values if settings else []
-    field = move_fields(w, f)[2]
-    enum = destinations(db, f, excluded).get((field, body.crew_id))
-    if enum is None:
-        raise HTTPException(422, "Для этой работы нет однозначной привязки бригады в CRM")
+    start, crew_id, enum, days = w.start_date, w.crew_id, w.crew_enum_id, w.days
+    if isinstance(body, Move):
+        start, crew_id = body.start, body.crew_id
+        field = move_fields(w, f)[2]
+        enum = destinations(db, f, excluded).get((field, crew_id))
+        if enum is None:
+            raise HTTPException(422, "Для этой работы нет однозначной привязки бригады в CRM")
+    elif isinstance(body, ResizeEnd):
+        days = (body.finish - start).days + 1
+    else:
+        days = body.days
+    if days < 1 or days > (date.max - start).days + 1:
+        raise HTTPException(422, "Проверьте длительность и дату окончания работы")
     if live:
         url = os.getenv("MEASUREMENTS_AMO_BASE_URL", "")
         token = os.getenv("MEASUREMENTS_AMO_ACCESS_TOKEN")
@@ -181,25 +203,26 @@ def move_work(
                 account = client.get("/api/v4/account").raise_for_status().json()
                 if str(account.get("id")) != "32002014":
                     raise HTTPException(503, "Неверный аккаунт amoCRM")
-            fresh = transfer(client, w, deal, body.start, enum, cfg)
+            fresh = transfer(client, w, deal, start, enum, cfg, days)
     except (httpx.HTTPError, ValueError, KeyError, TypeError, OverflowError):
         raise HTTPException(
             502, "Нет подтверждения от CRM. Проверьте состояние перед повтором"
         ) from None
     apply_lead(db, fresh, cfg, excluded, datetime.now(timezone.utc))
-    if w.removed_at or w.start_date != body.start or w.crew_id != body.crew_id:
+    if w.removed_at or w.start_date != start or w.crew_id != crew_id or w.days != days:
         raise HTTPException(409, "Проверьте работу в CRM и обновите Гант")
     db.commit()
     return {"ok": True}
 
 
-def transfer(client, w, deal, start, enum, cfg):
+def transfer(client, w, deal, start, enum, cfg, days=None):
+    days = w.days if days is None else days
     path = f"/api/v4/leads/{w.lead_id}"
     f = cfg.fields
 
     day_field, duration_field, crew_field = move_fields(w, f)
 
-    def read():
+    def read(expected_days):
         lead = client.get(path).raise_for_status().json()
         values = _Values(lead)
         if (
@@ -207,13 +230,13 @@ def transfer(client, w, deal, start, enum, cfg):
             or lead.get("is_deleted")
             or lead.get("pipeline_id") not in cfg.pipeline_ids
             or (w.kind == "mount" and values.raw(f.mount_fact))
-            or parse_days(values.raw(duration_field)) != w.days
+            or parse_days(values.raw(duration_field)) != expected_days
         ):
             raise HTTPException(409, "Работа изменилась или имеет фактическую дату")
         return lead, values.day(day_field), values.select(crew_field)[1]
 
-    lead, old, previous = read()
-    if (old, previous) == (start, enum):
+    lead, old, previous = read(w.days)
+    if (old, previous, w.days) == (start, enum, days):
         return lead
     if (
         (old, previous) != (w.start_date, w.crew_enum_id)
@@ -227,8 +250,11 @@ def transfer(client, w, deal, start, enum, cfg):
         fields.append({"field_id": day_field, "values": [{"value": stamp}]})
     if enum != previous:
         fields.append({"field_id": crew_field, "values": [{"enum_id": enum}]})
+    if days != w.days:
+        value = str(days) if duration_field in f.dop_days else days
+        fields.append({"field_id": duration_field, "values": [{"value": value}]})
     client.patch(path, json={"custom_fields_values": fields}).raise_for_status()
-    fresh, day, crew = read()
+    fresh, day, crew = read(days)
     if (day, crew) != (start, enum):
         raise HTTPException(409, "CRM не подтвердила перенос")
     return fresh

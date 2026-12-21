@@ -1,5 +1,8 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ganttApi, type GanttWorkCard } from '../../api/gantt';
+import { http } from '../../api/client';
+import { Button } from '../../components/Button';
+import { shiftDate } from './useGanttUrlState';
 import { ErrorBanner } from '../../components/ErrorBanner';
 import { flagLabel, formatDay } from './format';
 import styles from './Gantt.module.css';
@@ -13,10 +16,12 @@ interface WorkCardProps {
   workId: string;
   label: string;
   onClose: () => void;
+  resizeVersion?: string;
+  reload: () => void;
 }
 
 /** Side card of one work (design §8.2): what amo says about it, and the link there. */
-export function WorkCard({ workId, label, onClose }: WorkCardProps) {
+export function WorkCard({ workId, label, onClose, resizeVersion, reload }: WorkCardProps) {
   const [state, setState] = useState<CardState>({ status: 'loading' });
 
   useEffect(() => {
@@ -55,8 +60,63 @@ export function WorkCard({ workId, label, onClose }: WorkCardProps) {
       </div>
       {state.status === 'loading' && <div className={styles.synced}>Загрузка…</div>}
       {state.status === 'error' && <ErrorBanner error={state.error} />}
+      {state.status === 'ready' && resizeVersion && state.card.days && state.card.start && (
+        <DurationEditor days={state.card.days} start={state.card.start} label={label}
+          workId={workId} version={resizeVersion} reload={reload} onClose={onClose} />
+      )}
       {state.status === 'ready' && <CardBody card={state.card} />}
     </aside>
+  );
+}
+
+function DurationEditor({ days, start, version, workId, label, reload, onClose }: WorkCardProps & {
+  days: number; start: string; version: string;
+}) {
+  const input = useRef<HTMLInputElement>(null);
+  const [value, setValue] = useState(String(days));
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+  const n = Number(value);
+  const valid = Number.isSafeInteger(n) && n >= 1 &&
+    n <= 1 + (Date.parse('9999-12-31') - Date.parse(start)) / 86400000;
+  const finish = valid ? formatDay(shiftDate(start, 0, n - 1)) : '';
+  function step(direction: number) {
+    if (!input.current) return;
+    if (direction < 0) input.current.stepDown();
+    else input.current.stepUp();
+    setValue(input.current.value);
+  }
+  async function save() {
+    if (!valid || n === days || saving ||
+        !window.confirm(label + ' · ' + days + ' → ' + n + ' дн. Окончание ' + finish + '. Сохранить в amoCRM?')) return;
+    setSaving(true);
+    try {
+      await http.post('/gantt/works/' + workId + '/move', { days: n, version });
+      onClose();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'CRM не подтвердила длительность');
+    } finally {
+      setSaving(false);
+      reload();
+    }
+  }
+  return (
+    <div className={styles.duration}>
+      <label htmlFor="work-days">Длительность, дней</label>
+      <div>
+        <button type="button" disabled={saving || n <= 1} aria-label="Уменьшить на день"
+          onClick={() => step(-1)}>−</button>
+        <input ref={input} id="work-days" type="number" min="1" step="1" value={value}
+          disabled={saving} onChange={(e) => setValue(e.target.value)} />
+        <button type="button" disabled={saving} aria-label="Увеличить на день"
+          onClick={() => step(1)}>+</button>
+        <span>{valid ? 'До ' + finish : 'Введите целое число от 1'}</span>
+      </div>
+      {n !== days && <Button type="button" variant="primary" onClick={save} disabled={!valid || saving}>
+        {saving ? 'Сохранение…' : 'Сохранить в amoCRM'}
+      </Button>}
+      {error && <div role="alert">{error}</div>}
+    </div>
   );
 }
 

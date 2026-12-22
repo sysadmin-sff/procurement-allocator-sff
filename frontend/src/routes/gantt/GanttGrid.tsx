@@ -108,7 +108,7 @@ export function GanttGrid({ timeline, search, selectedId, onSelect, reload }: Ga
       )}
       {(notice || drag) && !target && (
         <div role="status" className={styles.moveStatus}>
-          {resizeCrew ? 'Выберите последний день работы' : drag ? 'Выберите дату начала в подсвеченной строке бригады' : notice}
+          {resizeCrew ? 'Выберите последний день работы' : drag ? 'Выберите дату начала в подсвеченной строке' : notice}
         </div>
       )}
       <div className={styles.chart} role="table" aria-label={`Гант: ${timeline.period.label}`}>

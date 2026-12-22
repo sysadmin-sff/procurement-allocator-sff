@@ -118,22 +118,22 @@ describe('GanttPage', () => {
     expect(screen.getByRole('button', { name: 'Следующий период' })).toBeEnabled();
   });
 
-  it('includes test crews until explicitly hidden', async () => {
-    renderPage();
-    const toggle = await screen.findByRole('checkbox', { name: 'Тестовые бригады' });
-    expect(toggle).toBeChecked();
-    await userEvent.click(toggle);
-    expect(currentSearch().get('test')).toBe('0');
-    await waitFor(() => expect(timelineMock).toHaveBeenCalledWith({ period: 'month', include_test: false }));
-    await userEvent.click(toggle);
-    expect(currentSearch().has('test')).toBe(false);
+  it('ignores obsolete test filters in saved links', async () => {
+    renderPage('/gantt?test=0');
+    await screen.findByRole('button', { name: '#4690 доп 1' });
+    expect(screen.queryByRole('checkbox', { name: 'Тестовые бригады' })).toBeNull();
+    expect(timelineMock).toHaveBeenCalledWith({ period: 'month' });
   });
 
-  it('only submits a confirmed additional work move to a compatible crew', async () => {
+  it.each(['crew', 'plan'] as const)('confirms a horizontal move in a %s row', async (kind) => {
     const data = monthTimeline();
+    const row = data.sections[0].crews[0];
+    if (kind === 'plan') {
+      Object.assign(row, { kind, id: 'plan-dop', name: 'ПЛАН (Д)' });
+    }
     const version = '2026-12-14T13:00:00Z';
-    Object.assign(data.sections[0].crews[0].bars[1], {
-      movable: true, version, move_crew_ids: ['c-shamil'],
+    Object.assign(row.bars[1], {
+      movable: true, version, move_crew_ids: [row.id],
     });
     timelineMock.mockResolvedValue(data);
     const post = vi.spyOn(http, 'post').mockResolvedValue({ ok: true });
@@ -157,7 +157,7 @@ describe('GanttPage', () => {
       expect(dialog).toHaveTextContent('02.12.2026 – 03.12.2026');
       await userEvent.click(within(dialog).getByText('Перенести'));
       expect(post).toHaveBeenCalledWith('/gantt/works/w-4690-dop/move', {
-        crew_id: 'c-shamil', start: '2026-12-02', version,
+        crew_id: row.id, start: '2026-12-02', version,
       });
       fireEvent.dragEnd(bar);
       await screen.findByText('Перенос подтверждён CRM');
@@ -262,7 +262,6 @@ describe('GanttPage', () => {
       group_id: ['g-dop'],
       region: ['Miami'],
       work_type: 'dop',
-      include_test: false,
     });
   });
 

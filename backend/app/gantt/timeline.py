@@ -58,7 +58,6 @@ class TimelineParams:
     group_ids: list[uuid.UUID] = field(default_factory=list)
     regions: list[str] = field(default_factory=list)
     work_type: Literal["all", "main", "dop"] = "all"
-    include_test: bool = True
     include_hidden: bool = False
 
 
@@ -304,8 +303,7 @@ def load_timeline(db: Session, params: TimelineParams, today: date) -> TimelineO
     shown_crews = [
         crew
         for crew in crews
-        if (params.include_test or crew.kind != "test")
-        and (params.include_hidden or not crew.hidden)
+        if (params.include_hidden or not crew.hidden)
         and (not params.section_ids or crew.section_id in params.section_ids)
         and (not params.crew_ids or crew.id in params.crew_ids)
     ]
@@ -381,7 +379,7 @@ def load_timeline(db: Session, params: TimelineParams, today: date) -> TimelineO
         crew_out[crew.id] = CrewOut(
             id=crew.id,
             name=crew.name,
-            kind=crew.kind,
+            kind=crew.display_kind,
             needs_review=crew.needs_review,
             lanes=crew_layout.lanes,
             busy_days=crew_layout.busy_days,

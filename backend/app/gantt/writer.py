@@ -1,4 +1,4 @@
-"""Owner-only Gantt writer. Served only via the shared Unix socket."""
+"""Role-protected Gantt writer. Served only via the shared Unix socket."""
 
 import os
 

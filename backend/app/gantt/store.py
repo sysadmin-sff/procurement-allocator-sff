@@ -67,7 +67,7 @@ def _create_crew(db: Session, section_name: str, label: str, needs_review: bool)
         name=label,
         section_id=section_id,
         sort=(last if last is not None else -1) + 1,
-        kind="test" if "тест" in norm_text(label) else "crew",
+        kind="crew",
         plan_for=None,
         hidden=False,
         needs_review=needs_review,

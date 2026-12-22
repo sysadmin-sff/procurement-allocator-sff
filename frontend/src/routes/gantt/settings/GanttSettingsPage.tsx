@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { Link } from 'react-router-dom';
+import { useCurrentUser } from '../../../auth/AuthContext';
+import { Link, Navigate } from 'react-router-dom';
 import { ganttSettingsApi } from '../../../api/gantt';
 import { ErrorBanner } from '../../../components/ErrorBanner';
 import { useMeasurementsRequest } from '../../measurements/useMeasurementsRequest';
@@ -22,11 +23,22 @@ const TABS = [
 type TabKey = (typeof TABS)[number]['key'];
 
 export function GanttSettingsPage({ crewsOnly = false }: { crewsOnly?: boolean }) {
+  const { role } = useCurrentUser();
+  if (!crewsOnly && role !== 'admin' && role !== 'superadmin') return <Navigate to="/gantt" replace />;
+  return <SettingsContent crewsOnly={crewsOnly} />;
+}
+
+function SettingsContent({ crewsOnly }: { crewsOnly: boolean }) {
   const [tab, setTab] = useState<TabKey>('crews');
   const [version, setVersion] = useState(0);
-  const request = useMeasurementsRequest(`settings-${version}`, () => ganttSettingsApi.get());
+  const request = useMeasurementsRequest(`${crewsOnly ? 'crews' : 'settings'}-${version}`, async () =>
+    crewsOnly
+      ? { directory: await ganttSettingsApi.getCrews(), full: null }
+      : { directory: null, full: await ganttSettingsApi.get() },
+  );
   const [actionError, setActionError] = useState<unknown>(null);
-  const settings = request.data;
+  const settings = request.data?.full;
+  const directory = request.data?.directory ?? settings;
 
   /** Runs one change, then reads the settings back. */
   async function run(action: () => Promise<unknown>) {
@@ -67,13 +79,13 @@ export function GanttSettingsPage({ crewsOnly = false }: { crewsOnly?: boolean }
       </div>
       {actionError != null && <ErrorBanner error={actionError} />}
       {request.status === 'error' && <ErrorBanner error={request.error} />}
-      {settings && (
+      {directory && (
         <div className={styles.panel} role="tabpanel">
-          {(crewsOnly || tab === 'crews') && <CrewsTab settings={settings} run={run} />}
-          {!crewsOnly && tab === 'sections' && <SectionsTab settings={settings} run={run} />}
-          {!crewsOnly && tab === 'statuses' && <StatusGroupsTab settings={settings} run={run} />}
-          {!crewsOnly && tab === 'general' && <GeneralTab settings={settings} />}
-          {!crewsOnly && tab === 'sync' && <SyncTab />}
+          {(crewsOnly || tab === 'crews') && <CrewsTab settings={directory} run={run} />}
+          {settings && tab === 'sections' && <SectionsTab settings={settings} run={run} />}
+          {settings && tab === 'statuses' && <StatusGroupsTab settings={settings} run={run} />}
+          {settings && tab === 'general' && <GeneralTab settings={settings} />}
+          {settings && tab === 'sync' && <SyncTab />}
         </div>
       )}
     </div>

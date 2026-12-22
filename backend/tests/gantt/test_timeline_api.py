@@ -136,10 +136,18 @@ def test_hidden_status_not_shown(seeded, login):
     assert crews["Бригада 2"]["bars"] == []
 
 
-def test_test_crews_count_by_default(seeded, login):
+def test_legacy_test_crew_uses_only_hidden_flag(seeded, login):
+    crew = seeded.query(GanttCrew).filter_by(name="Бригада - Тест").one()
+    crew.kind = "test"
+    seeded.commit()
     client = login()
     shown = client.get("/gantt/timeline", params=DEC).json()
-    hidden = client.get("/gantt/timeline", params={**DEC, "include_test": "false"}).json()
+    legacy = client.get("/gantt/timeline", params={**DEC, "include_test": "false"}).json()
+    assert crews_by_name(legacy)["Бригада - Тест"]["kind"] == "crew"
+    assert legacy["per_day"] == shown["per_day"]
+    crew.hidden = True
+    seeded.commit()
+    hidden = client.get("/gantt/timeline", params=DEC).json()
     assert "Бригада - Тест" not in crews_by_name(hidden)
     assert shown["per_day"][4] == 2
     assert hidden["per_day"][4] == 1
@@ -270,7 +278,7 @@ def test_work_card_has_deal_url(seeded, login):
 
 
 def test_status_endpoint(seeded, login):
-    body = login().get("/gantt/status").json()
+    body = login("admin").get("/gantt/status").json()
     assert set(body) == {"last_sync_at", "streams", "recent"}
 
 

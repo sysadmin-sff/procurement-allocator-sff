@@ -13,6 +13,6 @@ export const assignedRoles: AssignableRole[] = ['employee', 'accountant', 'proje
 export const descriptions: Record<AssignableRole, string> = {
   employee: 'Все разделы закупок, включая цены, категории и шаблоны.',
   accountant: 'Замеры и полный доступ к аналитике монтажа.',
-  project_manager: 'Гант, включая бригады и настройки.',
+  project_manager: 'Редактирование графика Ганта, проблемы и управление бригадами.',
   admin: 'Все опубликованные разделы и управление пользователями.',
 };

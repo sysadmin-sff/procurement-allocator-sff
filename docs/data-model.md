@@ -599,7 +599,7 @@ erDiagram
         string name
         uuid section_id
         int sort
-        string kind "crew/plan/test"
+        string kind "crew/plan, прежний test равнозначен crew"
         string plan_for "mount/concrete/dop, только у plan"
         bool hidden
         bool needs_review "новая из amo"

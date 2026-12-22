@@ -1,6 +1,6 @@
 import { useState, type DragEvent } from 'react';
 import { ganttSettingsApi, type GanttSettingsCrew } from '../../../api/gantt';
-import type { TabProps } from './types';
+import type { RunAction } from './types';
 import styles from './Settings.module.css';
 
 /* Crews in the order the gantt shows them. Native HTML5 drag and drop: a row
@@ -14,6 +14,11 @@ interface Bucket {
   name: string;
   crews: GanttSettingsCrew[];
 }
+
+type TabProps = {
+  settings: Awaited<ReturnType<typeof ganttSettingsApi.getCrews>>;
+  run: RunAction;
+};
 
 function buckets({ sections, crews }: TabProps['settings']): Bucket[] {
   const sorted = [...crews].sort((a, b) => a.sort - b.sort || a.name.localeCompare(b.name));
@@ -120,15 +125,6 @@ export function CrewsTab({ settings, run }: TabProps) {
                   </span>
                 ))}
               </span>
-              <label className={styles.toggle}>
-                <input
-                  type="checkbox"
-                  checked={crew.kind === 'test'}
-                  disabled={crew.kind === 'plan'}
-                  onChange={(event) => patch(crew, { kind: event.target.checked ? 'test' : 'crew' })}
-                />
-                Тестовая
-              </label>
               <label className={styles.toggle}>
                 <input
                   type="checkbox"

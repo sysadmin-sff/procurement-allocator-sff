@@ -49,14 +49,15 @@ def test_secret_file_is_git_ignored():
     assert result.returncode == 0
 
 
-def test_compose_private_preview(services):
+def test_compose_published_modules(services):
     env = services["backend"]["environment"]
-    assert env["GANTT_PUBLISHED"] == env["INSTALLATION_PUBLISHED"] == "0"
+    assert env["GANTT_PUBLISHED"] == env["INSTALLATION_PUBLISHED"] == "1"
+    assert services["gantt-writer"]["environment"]["GANTT_PUBLISHED"] == "1"
     assert env["GANTT_MOVES_ENABLED"] == "0"
     assert env["GANTT_SYNC_ENABLED"] == "false"
 
 
-def test_owner_writer_is_an_isolated_profile(services):
+def test_gantt_writer_is_an_isolated_profile(services):
     writer = services["gantt-writer"]
     assert writer["profiles"] == ["gantt-live"]
     assert "ports" not in writer and "--uds" in writer["command"]

@@ -121,7 +121,7 @@ def test_sync_keeps_admin_order_and_section(db):
     assert crew_of(db, FIELDS.crew, 10).sort == 999
 
 
-def test_test_crew_kind(db):
+def test_names_do_not_change_crew_kind(db):
     sync_reference(
         db,
         [
@@ -131,8 +131,8 @@ def test_test_crew_kind(db):
         FIELDS,
         NOW,
     )
-    assert crew_of(db, FIELDS.crew, 10).kind == "test"
-    assert crew_of(db, FIELDS.concrete_partner, 20).kind == "test"
+    assert crew_of(db, FIELDS.crew, 10).kind == "crew"
+    assert crew_of(db, FIELDS.concrete_partner, 20).kind == "crew"
 
 
 def test_missing_enum_marked_not_deleted(db):

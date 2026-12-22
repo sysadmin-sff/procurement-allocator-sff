@@ -140,14 +140,6 @@ a.toolButton {
   color: var(--color-text);
 }
 
-.checkbox {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-2);
-  font-size: var(--text-sm-alt);
-  color: var(--color-text-secondary);
-}
-
 .legend {
   display: flex;
   flex-wrap: wrap;

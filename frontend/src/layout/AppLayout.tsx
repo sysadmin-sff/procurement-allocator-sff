@@ -150,7 +150,9 @@ export function AppLayout() {
                     { to: '/gantt', label: 'График' },
                     { to: '/gantt/problems', label: 'Проблемы' },
                     { to: '/gantt/crews', label: 'Бригады' },
-                    { to: '/gantt/settings', label: 'Настройки' },
+                    ...(user.role === 'admin' || user.role === 'superadmin'
+                      ? [{ to: '/gantt/settings', label: 'Настройки' }]
+                      : []),
                   ].map((item) => (
                     <NavLink
                       key={item.to}

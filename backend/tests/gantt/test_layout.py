@@ -120,7 +120,7 @@ def test_counters_use_period_but_per_day_uses_window():
     assert result.period_crew_days == 1
 
 
-def test_plan_and_test_crews_excluded_from_counts():
+def test_plan_rows_excluded_from_counts():
     crews = [LayoutCrew(id="c1", counts=True), LayoutCrew(id="plan", counts=False)]
     works = [
         w("A", "c1", D(2026, 12, 1), D(2026, 12, 2)),

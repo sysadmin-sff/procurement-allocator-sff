@@ -109,14 +109,14 @@ def test_patch_crew_flags(login, crews):
 
     response = login("admin").patch(
         f"/gantt/settings/crews/{crew.id}",
-        json={"kind": "test", "hidden": True, "needs_review": False, "name": "Тест"},
+        json={"hidden": True, "needs_review": False, "name": "Тест"},
     )
 
     assert response.status_code == 200
     db.expire_all()
     stored = db.get(GanttCrew, crew.id)
     assert (stored.kind, stored.hidden, stored.needs_review, stored.name) == (
-        "test",
+        "crew",
         True,
         False,
         "Тест",

@@ -10,7 +10,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
-from app.gantt.access import require_gantt_view
+from app.gantt.access import require_gantt_admin, require_gantt_view
 from app.gantt.config import ZONE
 from app.gantt.layout import Period
 from app.gantt.models import GanttCrew, GanttDeal, GanttSyncLog, GanttSyncState, GanttWork
@@ -140,7 +140,6 @@ def get_timeline(
     group_id: list[uuid.UUID] = Query(default=[]),
     region: list[str] = Query(default=[]),
     work_type: Literal["all", "main", "dop"] = "all",
-    include_test: bool = True,
     include_hidden: bool = False,
     user=Depends(require_gantt_view),
     db: Session = Depends(get_db),
@@ -153,7 +152,6 @@ def get_timeline(
         group_ids=group_id,
         regions=region,
         work_type=work_type,
-        include_test=include_test,
         include_hidden=include_hidden,
     )
     result = load_timeline(db, params, today_new_york())
@@ -221,7 +219,7 @@ def get_problems(db: Session = Depends(get_db)) -> ProblemsOut:
     )
 
 
-@router.get("/status", response_model=GanttStatusOut)
+@router.get("/status", dependencies=[Depends(require_gantt_admin)], response_model=GanttStatusOut)
 def get_status(db: Session = Depends(get_db)) -> GanttStatusOut:
     streams = db.scalars(select(GanttSyncState).order_by(GanttSyncState.stream)).all()
     poll = db.get(GanttSyncState, "poll")

@@ -1,4 +1,4 @@
-"""Scoped test transfers and owner-only live transfers (ADR-0086)."""
+"""Scoped test transfers and role-based live transfers (ADR-0086)."""
 
 import logging
 import os
@@ -18,6 +18,7 @@ from app.gantt.config import ZONE, GanttSettings, _is_amo_url
 from app.gantt.models import GanttCrew, GanttCrewBinding, GanttDeal, GanttSettingsRow, GanttWork
 from app.gantt.rules import _Values, norm_text, parse_days
 from app.gantt.store import apply_lead
+from app.gantt.timeline import PLAN_FOR_KIND
 
 logger = logging.getLogger(__name__)
 
@@ -120,7 +121,7 @@ def configure_moves(db, timeline, user):
     ids = allowed_ids()
     live = os.getenv("GANTT_OWNER_MOVES") == "proxy"
     if live:
-        if user.effective_role != "superadmin" or not writer_ready():
+        if not writer_ready():
             return
     elif not ids or user.effective_role not in ("admin", "superadmin"):
         return
@@ -128,7 +129,7 @@ def configure_moves(db, timeline, user):
     settings = db.get(GanttSettingsRow, 1)
     choices = destinations(db, f, settings.no_concrete_values if settings else [])
     crews = [c for section in timeline.sections for c in section.crews]
-    bars = {b.work_id: b for c in crews for b in c.bars if live or b.lead_id in ids}
+    bars = {b.work_id: (c, b) for c in crews for b in c.bars if live or b.lead_id in ids}
     if not bars:
         return
     for w, raw in db.execute(
@@ -139,9 +140,11 @@ def configure_moves(db, timeline, user):
         if w.kind == "mount" and _Values({"custom_fields_values": raw}).raw(f.mount_fact):
             continue
         field = move_fields(w, f)[2]
-        bar = bars[w.id]
+        source, bar = bars[w.id]
         bar.resizable = True
         bar.move_crew_ids = [c.id for c in crews if (field, c.id) in choices]
+        if source.kind == "plan" and w.crew_id is None and w.crew_enum_id is None:
+            bar.move_crew_ids.append(source.id)
         bar.movable = bool(bar.move_crew_ids)
 
 
@@ -156,8 +159,7 @@ def move_work(
     mode = os.getenv("GANTT_OWNER_MOVES")
     live = mode == "writer"
     if mode in ("proxy", "writer"):
-        if user.effective_role != "superadmin":
-            raise HTTPException(403, "Перенос доступен только создателю")
+        # Both API and writer have already enforced require_gantt_view.
         if mode == "proxy":
             return forward_move(request, work_id, body)
     elif not ids or user.effective_role not in ("admin", "superadmin"):
@@ -179,11 +181,18 @@ def move_work(
     excluded = settings.no_concrete_values if settings else []
     start, crew_id, enum, days = w.start_date, w.crew_id, w.crew_enum_id, w.days
     if isinstance(body, Move):
-        start, crew_id = body.start, body.crew_id
-        field = move_fields(w, f)[2]
-        enum = destinations(db, f, excluded).get((field, crew_id))
-        if enum is None:
-            raise HTTPException(422, "Для этой работы нет однозначной привязки бригады в CRM")
+        start = body.start
+        target = db.get(GanttCrew, body.crew_id)
+        if target and target.kind == "plan":
+            # The plan row is virtual. A horizontal move keeps the CRM crew empty.
+            if target.plan_for != PLAN_FOR_KIND[w.kind] or crew_id is not None or enum is not None:
+                raise HTTPException(422, "Можно менять дату только в своей строке ПЛАН")
+        else:
+            crew_id = body.crew_id
+            field = move_fields(w, f)[2]
+            enum = destinations(db, f, excluded).get((field, crew_id))
+            if enum is None:
+                raise HTTPException(422, "Для этой работы нет однозначной привязки бригады в CRM")
     elif isinstance(body, ResizeEnd):
         days = (body.finish - start).days + 1
     else:

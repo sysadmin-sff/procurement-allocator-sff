@@ -60,7 +60,7 @@ export interface GanttBar {
 export interface GanttCrew {
   id: string;
   name: string;
-  kind: 'crew' | 'plan' | 'test';
+  kind: 'crew' | 'plan';
   needs_review: boolean;
   lanes: number;
   busy_days: number;
@@ -104,7 +104,6 @@ export interface GanttTimelineQuery {
   group_id?: string[];
   region?: string[];
   work_type?: GanttWorkType;
-  include_test?: boolean;
   include_hidden?: boolean;
 }
 
@@ -224,7 +223,7 @@ export interface GanttSettingsCrew {
   name: string;
   section_id: string | null;
   sort: number;
-  kind: 'crew' | 'plan' | 'test';
+  kind: 'crew' | 'plan';
   plan_for: 'mount' | 'concrete' | 'dop' | null;
   hidden: boolean;
   needs_review: boolean;
@@ -275,14 +274,13 @@ export interface GanttCrewOrderItem {
   sort: number;
 }
 
-export type GanttCrewPatch = Partial<Pick<GanttSettingsCrew, 'name' | 'hidden' | 'needs_review'>> & {
-  kind?: 'crew' | 'test';
-};
+export type GanttCrewPatch = Partial<Pick<GanttSettingsCrew, 'name' | 'hidden' | 'needs_review'>>;
 
 export type GanttGroupInput = Pick<GanttSettingsGroup, 'name' | 'bg' | 'fg'> &
   Partial<Pick<GanttSettingsGroup, 'sort' | 'show_in_legend' | 'hide_on_gantt'>>;
 
 export const ganttSettingsApi = {
+  getCrews: () => http.get<Pick<GanttSettings, 'sections' | 'crews'>>('/gantt/settings/crews'),
   get: () => http.get<GanttSettings>('/gantt/settings'),
   orderCrews: (items: GanttCrewOrderItem[]) =>
     http.put<GanttSettingsCrew[]>('/gantt/settings/crews/order', items),

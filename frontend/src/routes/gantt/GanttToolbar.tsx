@@ -70,7 +70,7 @@ export function GanttToolbar({
   onSearchEnter,
 }: GanttToolbarProps) {
   const role = useContext(AuthContext)?.role;
-  const canConfigure = role === 'admin' || role === 'superadmin' || role === 'project_manager';
+  const canConfigure = role === 'admin' || role === 'superadmin';
 
   function step(direction: 1 | -1) {
     if (!timeline) return;
@@ -190,14 +190,6 @@ export function GanttToolbar({
               </option>
             ))}
           </select>
-        </label>
-        <label className={styles.checkbox}>
-          <input
-            type="checkbox"
-            checked={view.test}
-            onChange={(event) => update({ test: event.target.checked ? undefined : '0' })}
-          />
-          Тестовые бригады
         </label>
         <div className={styles.spacer} />
         <div className={styles.legend} aria-label="Легенда">

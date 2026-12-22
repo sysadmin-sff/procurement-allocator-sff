@@ -7,15 +7,15 @@ never written. Changes apply to the next timeline request, except
 
 import uuid
 from datetime import date, datetime
-from typing import Annotated, Literal
+from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Response
-from pydantic import AfterValidator, BaseModel, Field, StringConstraints
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, StringConstraints
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
-from app.gantt.access import require_gantt_view
+from app.gantt.access import require_gantt_admin, require_gantt_view
 from app.gantt.models import (
     GanttCrew,
     GanttCrewBinding,
@@ -33,6 +33,8 @@ settings_router = APIRouter(
     tags=["gantt"],
     dependencies=[Depends(require_gantt_view)],
 )
+
+admin_router = APIRouter(dependencies=[Depends(require_gantt_admin)])
 
 Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
 
@@ -108,9 +110,12 @@ class StatusValueOut(BaseModel):
     missing_since: datetime | None
 
 
-class SettingsOut(BaseModel):
+class CrewListOut(BaseModel):
     sections: list[SectionOut]
     crews: list[CrewOut]
+
+
+class SettingsOut(CrewListOut):
     groups: list[GroupOut]
     general: GeneralOut
     status_values: list[StatusValueOut]
@@ -126,11 +131,12 @@ class CrewOrderItem(BaseModel):
 
 
 class CrewPatch(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     name: (
         Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=255)]
         | None
     ) = None
-    kind: Literal["crew", "test"] | None = None
     hidden: bool | None = None
     needs_review: bool | None = None
 
@@ -175,7 +181,7 @@ def _crew_out(crew: GanttCrew, bindings: list[GanttCrewBinding]) -> CrewOut:
         name=crew.name,
         section_id=crew.section_id,
         sort=crew.sort,
-        kind=crew.kind,
+        kind=crew.display_kind,
         plan_for=crew.plan_for,
         hidden=crew.hidden,
         needs_review=crew.needs_review,
@@ -249,15 +255,14 @@ def _section_name_taken(db: Session, name: str, exclude: uuid.UUID | None = None
 # --- Endpoints ----------------------------------------------------------------
 
 
-@settings_router.get("", response_model=SettingsOut)
-def get_settings(db: Session = Depends(get_db)) -> SettingsOut:
+@settings_router.get("/crews", response_model=CrewListOut)
+def get_crews(db: Session = Depends(get_db)) -> CrewListOut:
     bindings: dict[uuid.UUID, list[GanttCrewBinding]] = {}
     for binding in db.scalars(
         select(GanttCrewBinding).order_by(GanttCrewBinding.field_id, GanttCrewBinding.enum_id)
     ):
         bindings.setdefault(binding.crew_id, []).append(binding)
-    row = _settings_row(db)
-    return SettingsOut(
+    return CrewListOut(
         sections=[
             SectionOut(id=s.id, name=s.name, sort=s.sort, key=s.key)
             for s in db.scalars(select(GanttSection).order_by(GanttSection.sort, GanttSection.name))
@@ -266,6 +271,16 @@ def get_settings(db: Session = Depends(get_db)) -> SettingsOut:
             _crew_out(crew, bindings.get(crew.id, []))
             for crew in db.scalars(select(GanttCrew).order_by(GanttCrew.sort, GanttCrew.name))
         ],
+    )
+
+
+@settings_router.get("", response_model=SettingsOut, dependencies=[Depends(require_gantt_admin)])
+def get_settings(db: Session = Depends(get_db)) -> SettingsOut:
+    row = _settings_row(db)
+    directory = get_crews(db)
+    return SettingsOut(
+        sections=directory.sections,
+        crews=directory.crews,
         groups=[
             _group_out(db, group)
             for group in db.scalars(select(GanttStatusGroup).order_by(GanttStatusGroup.sort))
@@ -307,15 +322,13 @@ def put_crew_order(items: list[CrewOrderItem], db: Session = Depends(get_db)) ->
 def patch_crew(crew_id: uuid.UUID, body: CrewPatch, db: Session = Depends(get_db)) -> CrewOut:
     crew = _get_or_404(db, GanttCrew, crew_id, "Crew")
     changes = body.model_dump(exclude_unset=True, exclude_none=True)
-    if "kind" in changes and crew.kind == "plan":
-        raise HTTPException(status_code=422, detail="A ПЛАН row keeps its kind")
     for key, value in changes.items():
         setattr(crew, key, value)
     db.commit()
     return _crew_out(crew, _crew_bindings(db, crew.id))
 
 
-@settings_router.post("/sections", response_model=SectionOut, status_code=201)
+@admin_router.post("/sections", response_model=SectionOut, status_code=201)
 def post_section(body: SectionIn, db: Session = Depends(get_db)) -> SectionOut:
     if _section_name_taken(db, body.name):
         raise HTTPException(status_code=409, detail="Section name is taken")
@@ -331,7 +344,7 @@ class SectionPatch(BaseModel):
     sort: int | None = None
 
 
-@settings_router.patch("/sections/{section_id}", response_model=SectionOut)
+@admin_router.patch("/sections/{section_id}", response_model=SectionOut)
 def patch_section(
     section_id: uuid.UUID, body: SectionPatch, db: Session = Depends(get_db)
 ) -> SectionOut:
@@ -346,7 +359,7 @@ def patch_section(
     return SectionOut(id=section.id, name=section.name, sort=section.sort, key=section.key)
 
 
-@settings_router.delete("/sections/{section_id}", status_code=204)
+@admin_router.delete("/sections/{section_id}", status_code=204)
 def delete_section(section_id: uuid.UUID, db: Session = Depends(get_db)) -> Response:
     section = _get_or_404(db, GanttSection, section_id, "Section")
     if section.key is not None:
@@ -361,7 +374,7 @@ def delete_section(section_id: uuid.UUID, db: Session = Depends(get_db)) -> Resp
     return Response(status_code=204)
 
 
-@settings_router.post("/groups", response_model=GroupOut, status_code=201)
+@admin_router.post("/groups", response_model=GroupOut, status_code=201)
 def post_group(body: GroupIn, db: Session = Depends(get_db)) -> GroupOut:
     sort = body.sort
     if sort is None:
@@ -381,7 +394,7 @@ def post_group(body: GroupIn, db: Session = Depends(get_db)) -> GroupOut:
     return _group_out(db, group)
 
 
-@settings_router.patch("/groups/{group_id}", response_model=GroupOut)
+@admin_router.patch("/groups/{group_id}", response_model=GroupOut)
 def patch_group(group_id: uuid.UUID, body: GroupPatch, db: Session = Depends(get_db)) -> GroupOut:
     group = _get_or_404(db, GanttStatusGroup, group_id, "Group")
     changes = body.model_dump(exclude_unset=True, exclude_none=True)
@@ -395,7 +408,7 @@ def patch_group(group_id: uuid.UUID, body: GroupPatch, db: Session = Depends(get
     return _group_out(db, group)
 
 
-@settings_router.delete("/groups/{group_id}", status_code=204)
+@admin_router.delete("/groups/{group_id}", status_code=204)
 def delete_group(group_id: uuid.UUID, db: Session = Depends(get_db)) -> Response:
     group = _get_or_404(db, GanttStatusGroup, group_id, "Group")
     if group.role != "normal":
@@ -405,7 +418,7 @@ def delete_group(group_id: uuid.UUID, db: Session = Depends(get_db)) -> Response
     return Response(status_code=204)
 
 
-@settings_router.put("/groups/{group_id}/members", response_model=GroupOut)
+@admin_router.put("/groups/{group_id}/members", response_model=GroupOut)
 def put_group_members(
     group_id: uuid.UUID, labels: list[str], db: Session = Depends(get_db)
 ) -> GroupOut:
@@ -445,7 +458,7 @@ def put_group_members(
     return _group_out(db, group)
 
 
-@settings_router.patch("/general", response_model=GeneralPatchOut)
+@admin_router.patch("/general", response_model=GeneralPatchOut)
 def patch_general(body: GeneralPatch, db: Session = Depends(get_db)) -> GeneralPatchOut:
     row = _settings_row(db)
     if body.show_overlaps is not None:
@@ -466,3 +479,6 @@ def patch_general(body: GeneralPatch, db: Session = Depends(get_db)) -> GeneralP
         track_from=row.track_from,
         applies_after_sync=body.no_concrete_values is not None,
     )
+
+
+settings_router.include_router(admin_router)

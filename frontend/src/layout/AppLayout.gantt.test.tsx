@@ -41,11 +41,13 @@ describe('AppLayout — Гант', () => {
     expect(screen.queryByRole('link', {name: /Аналитика/})).not.toBeInTheDocument();
   });
 
-  it('shows only Gantt and its settings for a project manager', async () => {
+  it('shows only the three Gantt tabs for a project manager', async () => {
     renderLayout('/gantt', { ...employee, role: 'project_manager', modules: ['gantt'] });
     expect(screen.queryByRole('link', { name: 'Закупки' })).not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'Замеры' })).not.toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Настройки' })).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Настройки' })).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Бригады' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Проблемы' })).toBeInTheDocument();
     await screen.findByRole('link', { name: 'Гант' });
     const subnav = screen.getByRole('navigation', { name: 'Гант' });
     expect(subnav.previousElementSibling).toHaveTextContent('›');

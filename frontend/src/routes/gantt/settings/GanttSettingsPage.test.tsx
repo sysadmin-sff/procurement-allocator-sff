@@ -13,6 +13,7 @@ vi.mock('../../../api/gantt', async (importOriginal) => ({
   ganttApi: { status: vi.fn().mockResolvedValue({ last_sync_at: null, streams: [], recent: [] }) },
   ganttSettingsApi: {
     get: vi.fn(),
+    getCrews: vi.fn(),
     orderCrews: vi.fn(),
     patchCrew: vi.fn(),
     createSection: vi.fn(),
@@ -96,12 +97,14 @@ function crew(
   };
 }
 
-function renderPage(user: CurrentUser = admin) {
+function renderPage(user: CurrentUser = admin, path = '/gantt/settings') {
   return render(
-    <MemoryRouter initialEntries={['/gantt/settings']}>
+    <MemoryRouter initialEntries={[path]}>
       <AuthContext.Provider value={user}>
         <Routes>
           <Route element={<ModuleRoute section="gantt" />}>
+            <Route path="/gantt" element={<div>График</div>} />
+            <Route path="/gantt/crews" element={<GanttSettingsPage crewsOnly />} />
             <Route path="/gantt/settings" element={<GanttSettingsPage />} />
           </Route>
           <Route path="/projects" element={<div>Список проектов</div>} />
@@ -120,6 +123,19 @@ describe('GanttSettingsPage', () => {
     api.orderCrews.mockResolvedValue([]);
     api.patchGroup.mockResolvedValue(settings().groups[0]);
     api.patchCrew.mockResolvedValue(settings().crews[2]);
+  });
+
+  it('limits a manager to the crew directory even via a direct settings URL', async () => {
+    const manager = { ...admin, role: 'project_manager' as const, modules: ['gantt' as const] };
+    const { unmount } = renderPage(manager);
+    await screen.findByText('График');
+    unmount();
+    const { sections, crews } = settings();
+    api.getCrews.mockResolvedValue({ sections, crews });
+    renderPage(manager, '/gantt/crews');
+    await screen.findByRole('row', { name: /Бригада 2/ });
+    expect(screen.queryByRole('tablist')).toBeNull();
+    expect(api.get).not.toHaveBeenCalled();
   });
 
   it('sends the new crew order after a drag and drop', async () => {
@@ -156,15 +172,16 @@ describe('GanttSettingsPage', () => {
     );
   });
 
-  it('accepts a new crew and does not let a ПЛАН row become a test crew', async () => {
+  it('accepts and hides a crew without a test toggle', async () => {
     renderPage();
 
     const row = await screen.findByRole('row', { name: /Бригада 2/ });
     await userEvent.click(within(row).getByRole('button', { name: 'Принять' }));
     expect(api.patchCrew).toHaveBeenCalledWith('c-2', { needs_review: false });
 
-    const plan = screen.getByRole('row', { name: /ПЛАН \(Б\)/ });
-    expect(within(plan).getByRole('checkbox', { name: 'Тестовая' })).toBeDisabled();
+    expect(screen.queryByRole('checkbox', { name: 'Тестовая' })).toBeNull();
+    await userEvent.click(within(row).getByRole('checkbox', { name: 'Скрыта' }));
+    expect(api.patchCrew).toHaveBeenCalledWith('c-2', { hidden: true });
   });
 
   it('sends a PATCH when a group colour changes', async () => {

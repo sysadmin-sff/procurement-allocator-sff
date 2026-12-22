@@ -65,5 +65,13 @@ def test_hidden_gantt_blocks_admin_and_manager(login, monkeypatch):
         for path in ("/gantt/access", "/gantt/timeline", "/gantt/settings"):
             assert client.get(path).status_code == 403
     monkeypatch.setenv("GANTT_PUBLISHED", "1")
-    assert login("project_manager").get("/gantt/settings").status_code == 200
+    manager = login("project_manager")
+    assert manager.get("/gantt/settings").status_code == 403
+    assert manager.get("/gantt/status").status_code == 403
+    assert manager.get("/gantt/problems").status_code == 200
+    assert set(manager.get("/gantt/settings/crews").json()) == {"crews", "sections"}
+    assert manager.put("/gantt/settings/crews/order", json=[]).status_code == 200
+    assert manager.patch("/gantt/settings/general", json={"show_overlaps": True}).status_code == 403
+    for resource in ("sections", "groups"):
+        assert manager.post("/gantt/settings/" + resource, json={}).status_code == 403
     assert login("employee").get("/gantt/access").status_code == 403

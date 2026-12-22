@@ -104,6 +104,11 @@ class GanttCrew(Base):
         Boolean, nullable=False, server_default=text("false")
     )
 
+    @property
+    def display_kind(self) -> str:
+        """Legacy test rows behave like all other crews."""
+        return "plan" if self.kind == "plan" else "crew"
+
 
 class GanttCrewBinding(Base):
     """An amo select value bound to a crew (design §6.4): by enum id, not by text."""

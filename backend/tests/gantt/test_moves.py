@@ -96,12 +96,15 @@ def test_move(scenario):
     ],
 )
 @pytest.mark.parametrize("live", [False, True])
-def test_endpoint_requires_admin_and_opt_in(login, api_db, monkeypatch, crew, day, days, live):
+@pytest.mark.parametrize("planned", [False, True])
+def test_endpoint_requires_admin_and_opt_in(
+    login, api_db, monkeypatch, crew, day, days, live, planned
+):
     import copy
     from types import SimpleNamespace
 
     from app.gantt import moves
-    from app.gantt.models import GanttWork
+    from app.gantt.models import GanttCrew, GanttWork
     from app.gantt.store import apply_lead
     from tests.gantt.leads import field_id, make_lead
 
@@ -117,6 +120,8 @@ def test_endpoint_requires_admin_and_opt_in(login, api_db, monkeypatch, crew, da
             dict(field_id=field_id(days), values=[dict(value=3)]),
         ],
     )
+    if planned:
+        lead["custom_fields_values"].pop(0)
     apply_lead(db, copy.deepcopy(lead), cfg, [], datetime.now(timezone.utc))
     target = make_lead(16, **{crew: ("B", 8), day: date(2026, 12, 20), days: 2})
     apply_lead(db, target, cfg, [], datetime.now(timezone.utc))
@@ -153,8 +158,8 @@ def test_endpoint_requires_admin_and_opt_in(login, api_db, monkeypatch, crew, da
         monkeypatch.setattr(moves, "writer_ready", lambda: True)
         monkeypatch.delenv("GANTT_MOVE_TEST_IDS")
         monkeypatch.delenv("GANTT_MOVES_ENABLED")
-        assert not timeline(admin)["movable"]
-        assert admin.post(path, json=body).status_code == 403
+        assert timeline(admin)["movable"]
+        assert login("accountant").post(path, json=body).status_code == 403
         admin = login("admin")
         owner = db.get(User, api_db[1][-1])
         monkeypatch.setattr("app.models.user.OWNER_EMAIL", owner.email)
@@ -162,8 +167,11 @@ def test_endpoint_requires_admin_and_opt_in(login, api_db, monkeypatch, crew, da
         monkeypatch.setenv("MEASUREMENTS_AMO_BASE_URL", "https://example.amocrm.com")
         monkeypatch.setenv("MEASUREMENTS_AMO_ACCESS_TOKEN", "mock")
     assert timeline(admin)["resizable"]
-    assert set(timeline(admin)["move_crew_ids"]) == {str(work.crew_id), str(target_id)}
-    assert not timeline(login("project_manager"))["movable"]
+    plan_for = "concrete" if "concrete" in crew else "dop" if crew.startswith("dop") else "mount"
+    plans = {c.plan_for: str(c.id) for c in db.query(GanttCrew).filter_by(kind="plan")}
+    source = plans[plan_for] if planned else str(work.crew_id)
+    assert set(timeline(admin)["move_crew_ids"]) == {source, str(target_id)}
+    assert timeline(login("project_manager"))["movable"] is live
     from uuid import uuid4
 
     if live:
@@ -186,8 +194,15 @@ def test_endpoint_requires_admin_and_opt_in(login, api_db, monkeypatch, crew, da
         proxied = admin.post(path, json=body)
         assert proxied.status_code == 409 and proxied.json()["detail"] == "conflict"
         monkeypatch.setenv("GANTT_OWNER_MOVES", "writer")
-        assert login("admin").post(path, json=body).status_code == 403
+        assert login("employee").post(path, json=body).status_code == 403
+        if planned:
+            admin = login("project_manager")
+        elif crew != "crew":
+            admin = login("admin")
     assert admin.post(path, json={**body, "crew_id": str(uuid4())}).status_code == 422
+    for key, plan_id in plans.items():
+        if not planned or key != plan_for:
+            assert admin.post(path, json={**body, "crew_id": plan_id}).status_code == 422
 
     account_id = 1
 
@@ -197,6 +212,10 @@ def test_endpoint_requires_admin_and_opt_in(login, api_db, monkeypatch, crew, da
             return httpx.Response(200, json={"id": account_id})
         if request.method == "PATCH":
             changes = json.loads(request.content)["custom_fields_values"]
+            if planned and len(changes) == 1 and lead["updated_at"] == 30:
+                assert changes[0]["field_id"] == field_id(day)
+                lead["custom_fields_values"][0] = changes[0]
+                return httpx.Response(200, json=lead)
             if lead["updated_at"] >= 31:
                 n = 5 if lead["updated_at"] == 31 else 1
                 value = str(n)
@@ -206,7 +225,10 @@ def test_endpoint_requires_admin_and_opt_in(login, api_db, monkeypatch, crew, da
                 return httpx.Response(200, json=lead)
             assert [v["field_id"] for v in changes] == [field_id(day), field_id(crew)]
             assert changes[1]["values"] == [{"enum_id": 8}]
-            lead["custom_fields_values"][0] = target["custom_fields_values"][0]
+            if planned:
+                lead["custom_fields_values"].insert(0, target["custom_fields_values"][0])
+            else:
+                lead["custom_fields_values"][0] = target["custom_fields_values"][0]
             lead["custom_fields_values"][1] = changes[0]
             lead["updated_at"] = 31
         return httpx.Response(200, json=lead)
@@ -218,6 +240,13 @@ def test_endpoint_requires_admin_and_opt_in(login, api_db, monkeypatch, crew, da
     if live:
         assert admin.post(path, json=body).status_code == 503
         account_id = 32002014
+    if planned:
+        for day_num in (12, 8):
+            shift = {**body, "crew_id": source, "start": f"2026-12-{day_num:02}"}
+            assert admin.post(path, json=shift).status_code == 200
+            assert work.start_date == date(2026, 12, day_num)
+            assert work.crew_id is None and work.crew_enum_id is None and work.days == 3
+            body["version"] = work.updated_at.isoformat()
     assert admin.post(path, json=body).status_code == 200
     assert work.crew_id == target_id
     assert work.start_date == date(2026, 12, 15)

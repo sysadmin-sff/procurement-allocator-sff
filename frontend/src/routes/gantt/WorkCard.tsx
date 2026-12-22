@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { ganttApi, type GanttWorkCard } from '../../api/gantt';
+import { DealCommentsEditor } from './DealCommentsEditor';
 import { ChangeDialog, type Change } from './ChangeDialog';
 import { Button } from '../../components/Button';
 import { shiftDate } from './useGanttUrlState';
@@ -16,12 +17,14 @@ interface WorkCardProps {
   workId: string;
   label: string;
   onClose: () => void;
+  revision?: string | null;
+  onDraft?: (dirty: boolean) => void;
   resizeVersion?: string;
   reload: () => void;
 }
 
 /** Side card of one work (design §8.2): what amo says about it, and the link there. */
-export function WorkCard({ workId, label, onClose, resizeVersion, reload }: WorkCardProps) {
+export function WorkCard({ workId, label, onClose, resizeVersion, reload, revision, onDraft }: WorkCardProps) {
   const [state, setState] = useState<CardState>({ status: 'loading' });
 
   useEffect(() => {
@@ -40,7 +43,7 @@ export function WorkCard({ workId, label, onClose, resizeVersion, reload }: Work
     return () => {
       cancelled = true;
     };
-  }, [workId]);
+  }, [workId, revision]);
 
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
@@ -65,6 +68,7 @@ export function WorkCard({ workId, label, onClose, resizeVersion, reload }: Work
           workId={workId} version={resizeVersion} reload={reload} onClose={onClose} />
       )}
       {state.status === 'ready' && <CardBody card={state.card} />}
+      <DealCommentsEditor workId={workId} onDraft={onDraft} />
     </aside>
   );
 }
@@ -135,7 +139,7 @@ function CardBody({ card }: { card: GanttWorkCard }) {
     ],
     ['Регион', card.region],
     ['Материалы', card.materials_status],
-    ['Комментарий', card.comment],
+    ['Комментарий допработы', card.comment],
   ];
   return (
     <>

@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 
 from app.core.database import get_db
 from app.gantt.access import require_gantt_admin, require_gantt_view
+from app.gantt.comments import router as comments_router
 from app.gantt.config import ZONE
 from app.gantt.layout import Period
 from app.gantt.models import GanttCrew, GanttDeal, GanttSyncLog, GanttSyncState, GanttWork
@@ -242,3 +243,6 @@ def get_status(db: Session = Depends(get_db)) -> GanttStatusOut:
         ],
         recent=[SyncLogOut.model_validate(log, from_attributes=True) for log in recent],
     )
+
+
+router.include_router(comments_router)

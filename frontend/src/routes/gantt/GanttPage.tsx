@@ -85,7 +85,15 @@ export function GanttPage() {
     first?.scrollIntoView?.({ block: 'center', inline: 'center', behavior: 'smooth' });
     first?.focus();
   }, []);
-  const closeCard = useCallback(() => setSelected(null), []);
+  const draft = useRef(false);
+  const markDraft = useCallback((dirty: boolean) => { draft.current = dirty; }, []);
+  const selectCard = useCallback((next: GanttBarData | null) => {
+    if (next?.work_id === selected?.work_id) return;
+    if (draft.current && !window.confirm('Закрыть карточку без сохранения комментариев?')) return;
+    draft.current = false;
+    setSelected(next);
+  }, [selected]);
+  const closeCard = useCallback(() => selectCard(null), [selectCard]);
 
   if (request.status === 'error') {
     return (
@@ -118,13 +126,15 @@ export function GanttPage() {
             timeline={timeline}
             search={view.q}
             selectedId={selected?.work_id ?? null}
-            onSelect={setSelected}
+            onSelect={selectCard}
           />
         )}
       </div>
       {selected && (
         <WorkCard
-          key={selected.work_id + (activeBar?.version ?? timeline?.synced_at)}
+          key={selected.work_id}
+          revision={activeBar?.version ?? timeline?.synced_at}
+          onDraft={markDraft}
           workId={selected.work_id}
           label={selected.label}
           resizeVersion={activeBar?.resizable ? activeBar.version : undefined}

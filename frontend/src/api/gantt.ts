@@ -107,6 +107,9 @@ export interface GanttTimelineQuery {
   include_hidden?: boolean;
 }
 
+export type DealComments = Record<'permit' | 'mount' | 'concrete', string>;
+export type CommentChanges = Partial<Record<keyof DealComments, { before: string; after: string }>>;
+
 export interface GanttWorkCard {
   work_id: string;
   lead_id: number;
@@ -196,6 +199,9 @@ export const ganttApi = {
   access: () => http.get<GanttAccess>('/gantt/access'),
   timeline: (query: GanttTimelineQuery) =>
     http.get<GanttTimeline>(`/gantt/timeline${ganttQueryString(query)}`),
+  comments: (id: string) => http.get<DealComments>(`/gantt/works/${encodeURIComponent(id)}/comments`),
+  saveComments: (id: string, changes: CommentChanges) =>
+    http.patch<DealComments>(`/gantt/works/${encodeURIComponent(id)}/comments`, { changes }),
   work: (workId: string) => http.get<GanttWorkCard>(`/gantt/works/${encodeURIComponent(workId)}`),
   problems: () => http.get<GanttProblems>('/gantt/problems'),
   status: () => http.get<GanttStatus>('/gantt/status'),

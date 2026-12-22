@@ -1,0 +1,148 @@
+import json
+from datetime import date, datetime, timezone
+from types import SimpleNamespace
+
+import httpx
+import pytest
+
+from app.auth.cookies import CSRF_HEADER
+from app.gantt import comments
+from app.gantt.config import GanttSettings
+from app.gantt.models import GanttWork
+from app.gantt.store import apply_lead
+from tests.gantt.leads import make_lead
+
+
+@pytest.fixture
+def crm(api_db, monkeypatch):
+    db, _ = api_db
+    lead = make_lead(
+        15,
+        mount_plan=date(2027, 1, 1),
+        mount_days=2,
+        concrete_start=date(2027, 1, 5),
+        concrete_days=1,
+        dop_comment_1="Extra",
+    )
+    apply_lead(db, lead, GanttSettings(_env_file=None), [], datetime.now(timezone.utc))
+    db.commit()
+    work = db.query(GanttWork).filter_by(lead_id=15, kind="concrete").one()
+    state = SimpleNamespace(
+        path=f"/gantt/works/{work.id}/comments",
+        patches=[],
+        values={753239: "A", 770811: "B", 533965: "Finance"},
+        account=32002014,
+        accept=True,
+    )
+
+    def mock(request):
+        if request.url.path == "/api/v4/account":
+            return httpx.Response(200, json={"id": state.account})
+        assert request.url.path == "/api/v4/leads/15"
+        if request.method == "PATCH":
+            patch = json.loads(request.content)["custom_fields_values"]
+            state.patches.append(patch)
+            if state.accept:
+                for item in patch:
+                    state.values[item["field_id"]] = (
+                        item["values"][0]["value"] if item["values"] else ""
+                    )
+        fields = [{"field_id": k, "values": [{"value": v}]} for k, v in state.values.items() if v]
+        return httpx.Response(
+            200, json={**lead, "custom_fields_values": lead["custom_fields_values"] + fields}
+        )
+
+    def client(**kwargs):
+        return httpx.Client(transport=httpx.MockTransport(mock), **kwargs)
+
+    monkeypatch.setattr(
+        comments, "httpx", SimpleNamespace(Client=client, HTTPError=httpx.HTTPError)
+    )
+    monkeypatch.setenv("GANTT_OWNER_MOVES", "writer")
+    monkeypatch.setenv("MEASUREMENTS_AMO_BASE_URL", "https://example.amocrm.com")
+    monkeypatch.setenv("MEASUREMENTS_AMO_ACCESS_TOKEN", "mock")
+    return state
+
+
+def test_comments_round_trip(login, crm):
+    client = login()
+    assert client.get(crm.path).json() == {"permit": "A", "mount": "B", "concrete": ""}
+    crm.values[770811] = "Changed externally"
+    changes = {
+        "changes": {
+            "permit": {"before": "A", "after": ""},
+            "concrete": {"before": "", "after": "C\nD"},
+        }
+    }
+    response = client.patch(crm.path, json=changes)
+    assert response.json() == {"permit": "", "mount": "Changed externally", "concrete": "C\nD"}
+    assert crm.patches == [
+        [{"field_id": 753239, "values": None}, {"field_id": 533647, "values": [{"value": "C\nD"}]}]
+    ]
+    assert client.patch(crm.path, json=changes).status_code == 200
+    assert len(crm.patches) == 1
+
+
+def test_conflict_and_readback(login, crm):
+    client = login("admin")
+    changes = {"changes": {"mount": {"before": "old", "after": "new"}}}
+    assert client.patch(crm.path, json=changes).status_code == 409
+    assert not crm.patches
+    changes["changes"]["mount"]["before"] = "B"
+    crm.accept = False
+    assert client.patch(crm.path, json=changes).status_code == 409
+    assert crm.patches == [[{"field_id": 770811, "values": [{"value": "new"}]}]]
+
+
+def test_protection(login, crm, monkeypatch):
+    changes = {"changes": {"permit": {"before": "A", "after": "new"}}}
+    for role in ("employee", "accountant"):
+        client = login(role)
+        assert client.get(crm.path).status_code == 403
+        assert client.patch(crm.path, json=changes).status_code == 403
+    client = login()
+    assert (
+        client.patch(
+            crm.path, json={"changes": {"533965": changes["changes"]["permit"]}}
+        ).status_code
+        == 422
+    )
+    crm.account = 1
+    assert client.patch(crm.path, json=changes).status_code == 503
+    del client.headers[CSRF_HEADER]
+    assert client.patch(crm.path, json=changes).status_code == 403
+    monkeypatch.delenv("GANTT_OWNER_MOVES")
+    assert client.get(crm.path).status_code == 503
+    assert not crm.patches
+
+
+def test_proxy_forwards_session_and_csrf(login, monkeypatch):
+    from uuid import uuid4
+
+    from app.auth.cookies import SESSION_COOKIE
+
+    work_id = uuid4()
+    client = login()
+    calls = []
+    changes = {"changes": {"permit": {"before": "", "after": "OK"}}}
+
+    def mock(request):
+        assert request.url.path == f"/works/{work_id}/comments"
+        assert request.headers["cookie"] == f"{SESSION_COOKIE}={client.cookies[SESSION_COOKIE]}"
+        calls.append(request.method)
+        if request.method == "PATCH":
+            assert request.headers[CSRF_HEADER] == client.headers[CSRF_HEADER]
+            assert json.loads(request.content) == changes
+            return httpx.Response(409, json={"detail": "conflict"})
+        return httpx.Response(200, json={"permit": "", "mount": "M", "concrete": "C"})
+
+    monkeypatch.setenv("GANTT_OWNER_MOVES", "proxy")
+    monkeypatch.setattr(
+        comments,
+        "writer_client",
+        lambda: httpx.Client(base_url="http://writer", transport=httpx.MockTransport(mock)),
+    )
+    path = f"/gantt/works/{work_id}/comments"
+    assert client.get(path).json()["mount"] == "M"
+    assert client.patch(path, json=changes).status_code == 409
+    assert calls == ["GET", "PATCH"]

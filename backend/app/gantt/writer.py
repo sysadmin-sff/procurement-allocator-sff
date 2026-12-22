@@ -4,10 +4,12 @@ import os
 
 from fastapi import FastAPI, HTTPException
 
+from app.gantt.comments import router as comments_router
 from app.gantt.config import _is_amo_url
 from app.gantt.moves import move_work, writer_ready
 
 app = FastAPI(openapi_url=None)
+app.include_router(comments_router)
 app.add_api_route("/move/{work_id}", move_work, methods=["POST"])
 
 

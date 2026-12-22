@@ -576,7 +576,8 @@ a.toolButton {
   display: flex;
   flex-direction: column;
   gap: var(--space-5);
-  width: 340px;
+  box-sizing: border-box;
+  width: min(420px, calc(100vw - 2 * var(--space-9)));
   padding: var(--space-8);
   overflow: auto;
   background: var(--color-surface);
@@ -640,6 +641,40 @@ a.toolButton {
   color: var(--color-accent);
   font-weight: 700;
 }
+
+.comments {
+  display: grid;
+  gap: var(--space-4);
+  border-top: 1px solid var(--color-border);
+  padding-top: var(--space-3);
+  font-size: var(--text-base);
+}
+.comments > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.comments label {
+  display: grid;
+  gap: var(--space-2);
+  color: var(--color-text-secondary);
+}
+.comments input, .comments textarea {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  padding: var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: 7px;
+  color: var(--color-text);
+  background: var(--color-surface);
+  font: inherit;
+  line-height: 1.45;
+  resize: vertical;
+}
+.comments :is(input, textarea):focus { outline: 2px solid var(--color-accent); }
+.comments [role='alert'] { color: var(--color-danger); }
+.comments [role='status'] { color: var(--color-text-secondary); }
 
 /* Problems */
 

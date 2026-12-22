@@ -15,6 +15,8 @@ vi.mock('../../api/gantt', async (importOriginal) => ({
     access: vi.fn(),
     timeline: vi.fn(),
     work: vi.fn(),
+    comments: vi.fn(),
+    saveComments: vi.fn(),
     problems: vi.fn(),
     status: vi.fn(),
   },
@@ -63,6 +65,8 @@ describe('GanttPage', () => {
   beforeEach(() => {
     timelineMock.mockReset();
     workMock.mockReset();
+    vi.mocked(ganttApi.comments).mockResolvedValue({ permit: 'P', mount: 'M', concrete: '' });
+    vi.mocked(ganttApi.saveComments).mockReset();
     timelineMock.mockResolvedValue(monthTimeline());
   });
 
@@ -290,6 +294,28 @@ describe('GanttPage', () => {
 
     await userEvent.click(within(card).getByRole('button', { name: 'Закрыть' }));
     expect(screen.queryByRole('complementary')).not.toBeInTheDocument();
+  });
+
+  it('edits only changed deal comments and preserves a draft after a conflict', async () => {
+    workMock.mockResolvedValue(workCard());
+    vi.mocked(ganttApi.saveComments).mockRejectedValueOnce(new ApiError(409, { detail: 'Конфликт' }))
+      .mockResolvedValue({ permit: 'P', mount: 'M', concrete: 'Две\nстроки' });
+    renderPage();
+    await userEvent.click(await screen.findByRole('button', { name: '#4672' }));
+    expect(await screen.findByLabelText('Комментарий (Permit)')).toHaveValue('P');
+    expect(screen.getByLabelText('Комментарий (монтаж)')).toHaveValue('M');
+    const field = screen.getByLabelText('Комментарий (бетон)');
+    fireEvent.change(field, { target: { value: 'Две\nстроки' } });
+    const save = screen.getByRole('button', { name: 'Сохранить комментарии в amoCRM' });
+    await userEvent.click(save);
+    expect(await screen.findByRole('alert')).toHaveTextContent('Конфликт');
+    expect(field).toHaveValue('Две\nстроки');
+    expect(ganttApi.saveComments).toHaveBeenCalledWith('w-4672', {
+      concrete: { before: '', after: 'Две\nстроки' },
+    });
+    await userEvent.click(save);
+    await screen.findByText('Комментарии сохранены в amoCRM');
+    expect(save).not.toBeInTheDocument();
   });
 
   it('highlights search matches', async () => {

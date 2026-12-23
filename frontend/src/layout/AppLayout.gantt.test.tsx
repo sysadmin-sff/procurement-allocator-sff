@@ -48,6 +48,17 @@ describe('AppLayout — Гант', () => {
     expect(screen.queryByRole('link', {name: /Аналитика/})).not.toBeInTheDocument();
   });
 
+  it.each(['gantt_viewer', 'employee'] as const)('hides Gantt administration for %s', (role) => {
+    renderLayout('/gantt', {
+      ...employee, role, modules: role === 'employee' ? ['procurement', 'gantt'] : ['gantt'],
+    });
+    expect(screen.getByRole('link', { name: 'График' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Проблемы' })).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Бригады' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Настройки' })).not.toBeInTheDocument();
+    expect(!!screen.queryByRole('link', { name: 'Закупки' })).toBe(role === 'employee');
+  });
+
   it('shows only the three Gantt tabs for a project manager', async () => {
     renderLayout('/gantt', { ...employee, role: 'project_manager', modules: ['gantt'] });
     expect(screen.queryByRole('link', { name: 'Закупки' })).not.toBeInTheDocument();

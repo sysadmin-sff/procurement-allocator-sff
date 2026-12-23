@@ -81,6 +81,11 @@ def test_comments_round_trip(login, crm):
     ]
     assert client.patch(crm.path, json=changes).status_code == 200
     assert len(crm.patches) == 1
+    journal = client.get("/gantt/history?lead_id=15").json()
+    assert journal["total"] == 1
+    assert journal["items"][0]["state"] == "ok"
+    assert len(journal["items"][0]["changes"]) == 2
+    assert "C\nD" not in str(journal)
 
 
 def test_conflict_and_readback(login, crm):
@@ -96,9 +101,9 @@ def test_conflict_and_readback(login, crm):
 
 def test_protection(login, crm, monkeypatch):
     changes = {"changes": {"permit": {"before": "A", "after": "new"}}}
-    for role in ("employee", "accountant"):
+    for role in ("employee", "gantt_viewer", "accountant"):
         client = login(role)
-        assert client.get(crm.path).status_code == 403
+        assert client.get(crm.path).status_code == (403 if role == "accountant" else 200)
         assert client.patch(crm.path, json=changes).status_code == 403
     client = login()
     assert (

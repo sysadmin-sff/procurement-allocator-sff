@@ -60,7 +60,7 @@ def test_flags_off_modules_not_loaded():
 
 def test_hidden_gantt_blocks_admin_and_manager(login, monkeypatch):
     monkeypatch.delenv("GANTT_PUBLISHED", raising=False)
-    for role in ("admin", "project_manager"):
+    for role in ("admin", "project_manager", "employee", "gantt_viewer"):
         client = login(role)
         for path in ("/gantt/access", "/gantt/timeline", "/gantt/settings"):
             assert client.get(path).status_code == 403
@@ -74,4 +74,13 @@ def test_hidden_gantt_blocks_admin_and_manager(login, monkeypatch):
     assert manager.patch("/gantt/settings/general", json={"show_overlaps": True}).status_code == 403
     for resource in ("sections", "groups"):
         assert manager.post("/gantt/settings/" + resource, json={}).status_code == 403
-    assert login("employee").get("/gantt/access").status_code == 403
+
+
+def test_read_only_access(login):
+    for role in ("employee", "gantt_viewer"):
+        client = login(role)
+        assert client.get("/gantt/access").status_code == 200
+        assert client.get("/gantt/problems").status_code == 200
+        assert client.get("/gantt/settings/crews").status_code == 403
+        assert client.put("/gantt/settings/crews/order", json=[]).status_code == 403
+        assert client.patch("/gantt/settings/crews/invalid", json={}).status_code == 403

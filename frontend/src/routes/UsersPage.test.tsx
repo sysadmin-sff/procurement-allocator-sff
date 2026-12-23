@@ -113,7 +113,7 @@ describe('UsersPage', () => {
   });
 });
 
-it('protects the creator and offers four assignable roles', async () => {
+it('protects the creator and offers five assignable roles', async () => {
   vi.mocked(usersApi.list).mockResolvedValue([{ ...users[0], role: 'superadmin' }]);
   const user = userEvent.setup();
   renderAs('superadmin');
@@ -122,6 +122,6 @@ it('protects the creator and offers four assignable roles', async () => {
   expect(screen.queryByRole('button', {name: 'Отключить'})).not.toBeInTheDocument();
   await user.click(screen.getByRole('button', {name: /добавить пользователя/i}));
   expect(screen.getAllByRole('option').map(o => o.textContent)).toEqual([
-    'Закупки', 'Бухгалтер', 'Менеджер проектов', 'Администратор',
+    'Закупки', 'Бухгалтер', 'Менеджер проектов', 'Наблюдатель Ганта', 'Администратор',
   ]);
 });

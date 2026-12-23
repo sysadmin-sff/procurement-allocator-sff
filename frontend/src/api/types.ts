@@ -1,4 +1,4 @@
-export type AssignableRole = 'admin' | 'employee' | 'accountant' | 'project_manager';
+export type AssignableRole = 'admin' | 'employee' | 'accountant' | 'project_manager' | 'gantt_viewer';
 export type UserRole = AssignableRole | 'superadmin';
 export type AppModule = 'procurement' | 'users' | 'measurements' | 'installation' | 'gantt' | 'pm';
 

@@ -172,6 +172,11 @@ def test_endpoint_requires_admin_and_opt_in(
     source = plans[plan_for] if planned else str(work.crew_id)
     assert set(timeline(admin)["move_crew_ids"]) == {source, str(target_id)}
     assert timeline(login("project_manager"))["movable"] is live
+    for role in ("employee", "gantt_viewer"):
+        reader = login(role)
+        bar = timeline(reader)
+        assert not bar["movable"] and not bar["resizable"]
+        assert reader.post(path, json=body).status_code == 403
     from uuid import uuid4
 
     if live:
@@ -248,6 +253,9 @@ def test_endpoint_requires_admin_and_opt_in(
             assert work.crew_id is None and work.crew_enum_id is None and work.days == 3
             body["version"] = work.updated_at.isoformat()
     assert admin.post(path, json=body).status_code == 200
+    journal = admin.get("/gantt/history?lead_id=15").json()
+    assert {x["kind"] for x in journal["items"][0]["changes"]} == {"crew", "date"}
+    assert journal["items"][0]["state"] == "ok"
     assert work.crew_id == target_id
     assert work.start_date == date(2026, 12, 15)
     assert admin.post(path, json=body).status_code == 409

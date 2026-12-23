@@ -4,7 +4,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
-AssignableRole = Literal["admin", "employee", "accountant", "project_manager"]
+AssignableRole = Literal["admin", "employee", "accountant", "project_manager", "gantt_viewer"]
 
 
 class UserCreate(BaseModel):

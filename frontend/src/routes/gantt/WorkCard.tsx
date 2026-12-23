@@ -1,4 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
+import { useCurrentUser } from '../../auth/AuthContext';
+import { canEditGantt } from './access';
 import { ganttApi, type GanttWorkCard } from '../../api/gantt';
 import { DealCommentsEditor } from './DealCommentsEditor';
 import { ChangeDialog, type Change } from './ChangeDialog';
@@ -25,6 +28,7 @@ interface WorkCardProps {
 
 /** Side card of one work (design §8.2): what amo says about it, and the link there. */
 export function WorkCard({ workId, label, onClose, resizeVersion, reload, revision, onDraft }: WorkCardProps) {
+  const canReadHistory = canEditGantt(useCurrentUser().role);
   const [state, setState] = useState<CardState>({ status: 'loading' });
 
   useEffect(() => {
@@ -68,6 +72,11 @@ export function WorkCard({ workId, label, onClose, resizeVersion, reload, revisi
           workId={workId} version={resizeVersion} reload={reload} onClose={onClose} />
       )}
       {state.status === 'ready' && <CardBody card={state.card} />}
+      {canReadHistory && state.status === 'ready' && (
+        <Link className={styles.toolButton} to={`/gantt/history?lead_id=${state.card.lead_id}&work_id=${workId}&period=month`}>
+          История изменений
+        </Link>
+      )}
       <DealCommentsEditor workId={workId} onDraft={onDraft} />
     </aside>
   );

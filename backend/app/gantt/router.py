@@ -13,6 +13,7 @@ from app.core.database import get_db
 from app.gantt.access import require_gantt_admin, require_gantt_view
 from app.gantt.comments import router as comments_router
 from app.gantt.config import ZONE
+from app.gantt.history_api import history
 from app.gantt.layout import Period
 from app.gantt.models import GanttCrew, GanttDeal, GanttSyncLog, GanttSyncState, GanttWork
 from app.gantt.moves import configure_moves, move_work
@@ -36,6 +37,9 @@ router = APIRouter(
     tags=["gantt"],
     dependencies=[Depends(require_gantt_view)],
 )
+
+
+router.add_api_route("/history", history, methods=["GET"])
 
 
 def today_new_york() -> date:

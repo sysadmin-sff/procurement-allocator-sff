@@ -40,7 +40,9 @@ function currentSearch() {
   return new URLSearchParams(text.split('?')[1] ?? '');
 }
 
-function renderPage(path = '/gantt', user: CurrentUser | null = null) {
+function renderPage(path = '/gantt', user: CurrentUser = {
+  id: 'pm', email: 'pm@x.com', name: 'PM', role: 'project_manager',
+}) {
   return render(
     <MemoryRouter initialEntries={[path]}>
       <AuthContext.Provider value={user}>
@@ -294,6 +296,16 @@ describe('GanttPage', () => {
 
     await userEvent.click(within(card).getByRole('button', { name: 'Закрыть' }));
     expect(screen.queryByRole('complementary')).not.toBeInTheDocument();
+  });
+
+  it.each(['gantt_viewer', 'employee'] as const)('shows today and read-only comments for %s', async (role) => {
+    workMock.mockResolvedValue(workCard());
+    renderPage('/gantt', { id: 'v', email: 'v@x.com', name: 'V', role });
+    expect(await screen.findByRole('columnheader', { current: 'date' })).toHaveAttribute('data-date', '2026-12-14');
+    await userEvent.click(screen.getByRole('button', { name: '#4672' }));
+    expect(await screen.findByLabelText('Комментарий (Permit)')).toHaveAttribute('readonly');
+    expect(screen.getByLabelText('Комментарий (монтаж)')).toHaveAttribute('readonly');
+    expect(screen.getByLabelText('Комментарий (бетон)')).toHaveAttribute('readonly');
   });
 
   it('edits only changed deal comments and preserves a draft after a conflict', async () => {

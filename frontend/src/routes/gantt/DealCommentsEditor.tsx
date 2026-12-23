@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { ApiError } from '../../api/client';
 import { ganttApi, type CommentChanges, type DealComments } from '../../api/gantt';
+import { useCurrentUser } from '../../auth/AuthContext';
+import { canEditGantt } from './access';
 import { Button } from '../../components/Button';
 import styles from './Gantt.module.css';
 
@@ -16,6 +18,7 @@ interface Props {
 }
 
 export function DealCommentsEditor({ workId, onDraft }: Props) {
+  const readOnly = !canEditGantt(useCurrentUser().role);
   const mounted = useRef(false);
   const [original, setOriginal] = useState<DealComments>();
   const [draft, setDraft] = useState<DealComments>();
@@ -85,7 +88,7 @@ export function DealCommentsEditor({ workId, onDraft }: Props) {
       {busy && !draft && <span role="status">Загрузка из amoCRM…</span>}
       {draft && original && fields.map(([key, label]) => {
         const props = {
-          value: draft[key], disabled: busy, placeholder: 'Нет комментария',
+          readOnly, value: draft[key], disabled: busy, placeholder: 'Нет комментария',
           onChange: (event: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
             const next = { ...draft, [key]: event.target.value };
             setDraft(next);
@@ -102,7 +105,7 @@ export function DealCommentsEditor({ workId, onDraft }: Props) {
       })}
       {error && <span role="alert">{error}</span>}
       {saved && <span role="status">Комментарии сохранены в amoCRM</span>}
-      {dirty && <Button variant="primary" disabled={busy} onClick={save}>
+      {!readOnly && dirty && <Button variant="primary" disabled={busy} onClick={save}>
         {busy ? 'Сохранение…' : 'Сохранить комментарии в amoCRM'}
       </Button>}
     </section>

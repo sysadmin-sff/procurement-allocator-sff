@@ -12,6 +12,7 @@ from sqlalchemy import text
 from app.amo.client import AmoClient
 from app.core.database import SessionLocal, engine
 from app.gantt.config import GanttSettings
+from app.gantt.history_sync import import_history
 from app.gantt.models import GanttDeal, GanttSettingsRow, GanttSyncState, GanttWork
 from app.gantt.store import apply_lead
 from app.gantt.sync import SyncContext, run_reference_cycle
@@ -194,7 +195,7 @@ def run(stop):
     if lock is None:
         raise RuntimeError("Gantt sync already running")
     try:
-        reconcile = reference = 0
+        reconcile = reference = history = 0
         while not stop.is_set():
             try:
                 if lock.invalidated:
@@ -220,6 +221,13 @@ def run(stop):
                     reconcile = time.monotonic() + 300
                     cycle(client, settings, True)
                 cycle(client, settings, False)
+                if time.monotonic() >= history:
+                    history = time.monotonic() + 120
+                    try:
+                        with SessionLocal.begin() as db:
+                            import_history(db, client, now())
+                    except Exception as exc:
+                        log.error("Gantt history failed: %s", type(exc).__name__)
             except Exception as exc:
                 if lock.invalidated:
                     os._exit(1)  # Docker restarts the listener and reacquires the singleton lock.

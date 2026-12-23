@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
+import { canEditGantt } from '../routes/gantt/access';
 import { authApi } from '../api/auth';
 import { useCurrentUser } from '../auth/AuthContext';
 import styles from './AppLayout.module.css';
@@ -149,9 +150,9 @@ export function AppLayout() {
                   {[
                     { to: '/gantt', label: 'График' },
                     { to: '/gantt/problems', label: 'Проблемы' },
-                    { to: '/gantt/crews', label: 'Бригады' },
+                    ...(canEditGantt(user.role) ? [{ to: '/gantt/crews', label: 'Бригады' }] : []),
                     ...(user.role === 'admin' || user.role === 'superadmin'
-                      ? [{ to: '/gantt/settings', label: 'Настройки' }]
+                      ? [{ to: '/gantt/history', label: 'История' }, { to: '/gantt/settings', label: 'Настройки' }]
                       : []),
                   ].map((item) => (
                     <NavLink

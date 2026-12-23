@@ -13,8 +13,9 @@ from sqlalchemy.orm import Session
 
 from app.auth.cookies import CSRF_HEADER, SESSION_COOKIE
 from app.core.database import get_db
-from app.gantt.access import require_gantt_view
+from app.gantt.access import can_edit_gantt, require_gantt_edit
 from app.gantt.config import ZONE, GanttSettings, _is_amo_url
+from app.gantt.history import Attempt
 from app.gantt.models import GanttCrew, GanttCrewBinding, GanttDeal, GanttSettingsRow, GanttWork
 from app.gantt.rules import _Values, norm_text, parse_days
 from app.gantt.store import apply_lead
@@ -118,6 +119,8 @@ def forward_move(request, work_id, body):
 
 
 def configure_moves(db, timeline, user):
+    if not can_edit_gantt(user):
+        return
     ids = allowed_ids()
     live = os.getenv("GANTT_OWNER_MOVES") == "proxy"
     if live:
@@ -153,13 +156,13 @@ def move_work(
     body: Move | ResizeDays | ResizeEnd,
     request: Request,
     db: Session = Depends(get_db),
-    user=Depends(require_gantt_view),
+    user=Depends(require_gantt_edit),
 ):
     ids = allowed_ids()
     mode = os.getenv("GANTT_OWNER_MOVES")
     live = mode == "writer"
     if mode in ("proxy", "writer"):
-        # Both API and writer have already enforced require_gantt_view.
+        # Both API and writer have already enforced require_gantt_edit.
         if mode == "proxy":
             return forward_move(request, work_id, body)
     elif not ids or user.effective_role not in ("admin", "superadmin"):
@@ -215,7 +218,8 @@ def move_work(
                 account = client.get("/api/v4/account").raise_for_status().json()
                 if str(account.get("id")) != "32002014":
                     raise HTTPException(503, "Неверный аккаунт amoCRM")
-            fresh = transfer(client, w, deal, start, enum, cfg, days)
+            audit = Attempt(db, user, deal)
+            fresh = transfer(client, w, deal, start, enum, cfg, days, audit)
     except (httpx.HTTPError, ValueError, KeyError, TypeError, OverflowError) as exc:
         logger.warning("Gantt preflight work=%s error=%s", work_id, type(exc).__name__)
         raise HTTPException(
@@ -224,11 +228,12 @@ def move_work(
     apply_lead(db, fresh, cfg, excluded, datetime.now(timezone.utc))
     if w.removed_at or w.start_date != start or w.crew_id != crew_id or w.days != days:
         raise HTTPException(409, "Проверьте работу в CRM и обновите Гант")
+    audit.confirm()
     db.commit()
     return {"ok": True}
 
 
-def transfer(client, w, deal, start, enum, cfg, days=None):
+def transfer(client, w, deal, start, enum, cfg, days=None, audit=None):
     days = w.days if days is None else days
     path = f"/api/v4/leads/{w.lead_id}"
     f = cfg.fields
@@ -266,6 +271,8 @@ def transfer(client, w, deal, start, enum, cfg, days=None):
     if days != w.days:
         # amoCRM custom_fields_values uses a string for both numeric and text.
         fields.append({"field_id": duration_field, "values": [{"value": str(days)}]})
+    if audit:
+        audit.start(lead, fields)
     stage = "patch"
     try:
         client.patch(path, json={"custom_fields_values": fields}).raise_for_status()
@@ -282,6 +289,8 @@ def transfer(client, w, deal, start, enum, cfg, days=None):
             type(exc).__name__,
         )
         if stage == "patch" and status in (400, 401, 403, 404, 422, 429):
+            if audit:
+                audit.reject()
             raise HTTPException(502, f"amoCRM отклонила изменение (HTTP {status}).") from None
         detail = (
             "Запрос отправлен, но не удалось перечитать сделку."

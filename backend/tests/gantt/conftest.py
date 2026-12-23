@@ -12,6 +12,8 @@ from app.gantt.models import (
     GanttCrew,
     GanttCrewBinding,
     GanttDeal,
+    GanttHistory,
+    GanttHistoryCursor,
     GanttSection,
     GanttSettingsRow,
     GanttStatusGroup,
@@ -30,6 +32,8 @@ def reset_gantt_data() -> None:
     plan rows, status groups, settings)."""
     with SessionLocal() as session:
         for statement in (
+            delete(GanttHistory),
+            delete(GanttHistoryCursor),
             delete(GanttWork),
             delete(GanttDeal),
             delete(GanttCrewBinding),

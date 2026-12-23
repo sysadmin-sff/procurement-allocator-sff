@@ -15,7 +15,8 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
-from app.gantt.access import require_gantt_admin, require_gantt_view
+from app.gantt.access import require_gantt_admin, require_gantt_edit
+from app.gantt.history import watch_settings
 from app.gantt.models import (
     GanttCrew,
     GanttCrewBinding,
@@ -31,7 +32,7 @@ from app.gantt.timeline import TRACK_FROM_DEFAULT
 settings_router = APIRouter(
     prefix="/gantt/settings",
     tags=["gantt"],
-    dependencies=[Depends(require_gantt_view)],
+    dependencies=[Depends(require_gantt_edit), Depends(watch_settings)],
 )
 
 admin_router = APIRouter(dependencies=[Depends(require_gantt_admin)])

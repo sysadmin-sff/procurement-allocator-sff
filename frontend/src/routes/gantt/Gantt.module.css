@@ -323,12 +323,27 @@ a.toolButton {
   background: var(--color-surface-subtle);
 }
 
-.today {
-  background: var(--color-accent-tint);
+.dayBg.today,
+.dayFoot.today {
+  background: #dbeafe;
+  border-left-color: #2563eb;
+  box-shadow: inset -1px 0 #2563eb;
 }
 
-.dayHead.today .dayNumber {
-  color: var(--color-accent);
+.dayHead.today {
+  background: #1d4ed8;
+  color: white;
+}
+
+.dayHead.today .dayNumber,
+.dayHead.today .weekday {
+  color: inherit;
+  font-weight: 700;
+}
+
+.dayFoot.today {
+  color: #1e40af;
+  font-weight: 700;
 }
 
 .monthStart {

@@ -11,7 +11,8 @@ from app.models.user import OWNER_EMAIL
     "role,expected",
     [
         ("admin", set(MODULE_ROLES) - {"pm"}),
-        ("employee", {"procurement"}),
+        ("employee", {"procurement", "gantt"}),
+        ("gantt_viewer", {"gantt"}),
         ("project_manager", {"gantt"}),
         ("accountant", {"measurements", "installation"}),
         ("superadmin", set()),
@@ -51,7 +52,7 @@ def test_owner_protected(make_user, make_session):
         assert client.post("/users", json=payload).status_code == 403
 
 
-@pytest.mark.parametrize("role", ["project_manager", "accountant"])
+@pytest.mark.parametrize("role", ["project_manager", "accountant", "gantt_viewer"])
 def test_other_departments_cannot_open_procurement(role, make_user, make_session):
     client = client_for(make_session(make_user(role=role)))
     for url in (

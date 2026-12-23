@@ -4,6 +4,7 @@ import { Link, Navigate } from 'react-router-dom';
 import { ganttSettingsApi } from '../../../api/gantt';
 import { ErrorBanner } from '../../../components/ErrorBanner';
 import { useMeasurementsRequest } from '../../measurements/useMeasurementsRequest';
+import { canEditGantt } from '../access';
 import { CrewsTab } from './CrewsTab';
 import { GeneralTab } from './GeneralTab';
 import { SectionsTab } from './SectionsTab';
@@ -24,7 +25,9 @@ type TabKey = (typeof TABS)[number]['key'];
 
 export function GanttSettingsPage({ crewsOnly = false }: { crewsOnly?: boolean }) {
   const { role } = useCurrentUser();
-  if (!crewsOnly && role !== 'admin' && role !== 'superadmin') return <Navigate to="/gantt" replace />;
+  if (!canEditGantt(role) || (!crewsOnly && role === 'project_manager')) {
+    return <Navigate to="/gantt" replace />;
+  }
   return <SettingsContent crewsOnly={crewsOnly} />;
 }
 

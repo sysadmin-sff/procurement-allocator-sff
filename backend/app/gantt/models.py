@@ -250,3 +250,28 @@ class GanttSyncLog(Base):
     leads_seen: Mapped[int] = mapped_column(Integer, nullable=False, server_default=text("0"))
     works_changed: Mapped[int] = mapped_column(Integer, nullable=False, server_default=text("0"))
     error_class: Mapped[str | None] = mapped_column(String(100))
+
+
+class GanttHistory(Base):
+    __tablename__ = "gantt_history"
+    __table_args__ = (
+        Index("ix_gantt_history_at", "at"),
+        Index("ix_gantt_history_lead", "lead_id", "at"),
+    )
+    id: Mapped[str] = mapped_column(Text, primary_key=True)
+    at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    lead_id: Mapped[int | None] = mapped_column(BigInteger)
+    number: Mapped[str | None] = mapped_column(Text)
+    actor: Mapped[str] = mapped_column(Text)
+    name: Mapped[str] = mapped_column(Text)
+    source: Mapped[str] = mapped_column(Text)
+    state: Mapped[str] = mapped_column(Text)
+    changes: Mapped[list] = mapped_column(JSONB)
+    reflection: Mapped[str | None] = mapped_column(Text)
+
+
+class GanttHistoryCursor(Base):
+    __tablename__ = "gantt_history_cursor"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=False)
+    since: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    until: Mapped[datetime] = mapped_column(DateTime(timezone=True))

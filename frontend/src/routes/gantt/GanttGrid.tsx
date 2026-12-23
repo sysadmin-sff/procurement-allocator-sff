@@ -126,7 +126,8 @@ export function GanttGrid({ timeline, search, selectedId, onSelect, reload }: Ga
               role="columnheader"
               data-date={day.date}
               data-focus={target?.date === day.date || undefined}
-              title={day.date}
+              aria-current={day.is_today ? 'date' : undefined}
+              title={day.is_today ? `Сегодня · ${day.date}` : day.date}
             >
               <span className={styles.dayNumber}>{day.day}</span>
               {!compact && <span className={styles.weekday}>{day.weekday}</span>}

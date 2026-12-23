@@ -13,8 +13,9 @@ from sqlalchemy.orm import Session
 
 from app.auth.cookies import CSRF_HEADER, SESSION_COOKIE
 from app.core.database import get_db
-from app.gantt.access import require_gantt_view
+from app.gantt.access import require_gantt_edit, require_gantt_view
 from app.gantt.config import PIPELINE_IDS, GanttSettings, _is_amo_url
+from app.gantt.history import COMMENTS, Attempt
 from app.gantt.models import GanttDeal, GanttSettingsRow, GanttWork
 from app.gantt.moves import writer_client
 from app.gantt.rules import _Values
@@ -22,7 +23,7 @@ from app.gantt.store import apply_lead
 
 router = APIRouter(dependencies=[Depends(require_gantt_view)])
 Key = Literal["permit", "mount", "concrete"]
-FIELDS: dict[Key, int] = {"permit": 753239, "mount": 770811, "concrete": 533647}
+FIELDS: dict[Key, int] = COMMENTS
 PATH = "/works/{work_id}/comments"
 
 
@@ -78,7 +79,7 @@ def _read(client, path, lead_id):
     }
 
 
-def _exchange(client, lead_id, body):
+def _exchange(client, lead_id, body, audit=None):
     if str(client.get("/api/v4/account").raise_for_status().json().get("id")) != "32002014":
         raise HTTPException(503, "Неверный аккаунт amoCRM")
     path = f"/api/v4/leads/{lead_id}"
@@ -97,14 +98,21 @@ def _exchange(client, lead_id, body):
             {"field_id": FIELDS[key], "values": [{"value": edit.after}] if edit.after else None}
         )
     if patch:
-        client.patch(path, json={"custom_fields_values": patch}).raise_for_status()
+        if audit:
+            audit.start(lead, patch)
+        try:
+            client.patch(path, json={"custom_fields_values": patch}).raise_for_status()
+        except httpx.HTTPStatusError as exc:
+            if audit and exc.response.status_code in (400, 401, 403, 404, 422, 429):
+                audit.reject()
+            raise
         lead, current = _read(client, path, lead_id)
         if any(current[k] != edit.after for k, edit in body.changes.items()):
             raise HTTPException(409, "Запись не подтверждена. Проверьте комментарии в amoCRM.")
     return lead, Comments(**current)
 
 
-def _handle(work_id, request, db, body=None):
+def _handle(work_id, request, db, body=None, user=None):
     mode = os.getenv("GANTT_OWNER_MOVES")
     if mode == "proxy":
         return _forward(request, work_id, body)
@@ -131,7 +139,8 @@ def _handle(work_id, request, db, body=None):
         with httpx.Client(
             base_url=url, headers={"Authorization": "Bearer " + token}, timeout=8, trust_env=False
         ) as client:
-            lead, comments = _exchange(client, deal.lead_id, body)
+            audit = Attempt(db, user, deal) if body else None
+            lead, comments = _exchange(client, deal.lead_id, body, audit)
     except (httpx.HTTPError, ValueError, KeyError, TypeError, AttributeError):
         raise HTTPException(
             502, "Не удалось подтвердить данные. Проверьте комментарии в amoCRM."
@@ -145,6 +154,7 @@ def _handle(work_id, request, db, body=None):
             settings.no_concrete_values if settings else [],
             datetime.now(timezone.utc),
         )
+        audit.confirm()
         db.commit()
     return comments
 
@@ -159,6 +169,10 @@ def read_comments(
 
 @router.patch(PATH)
 def save_comments(
-    work_id: UUID, body: Changes, request: Request, db: Session = Depends(get_db)
+    work_id: UUID,
+    body: Changes,
+    request: Request,
+    db: Session = Depends(get_db),
+    user=Depends(require_gantt_edit),
 ) -> Comments:
-    return _handle(work_id, request, db, body)
+    return _handle(work_id, request, db, body, user)

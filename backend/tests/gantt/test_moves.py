@@ -253,7 +253,7 @@ def test_endpoint_requires_admin_and_opt_in(
             assert work.crew_id is None and work.crew_enum_id is None and work.days == 3
             body["version"] = work.updated_at.isoformat()
     assert admin.post(path, json=body).status_code == 200
-    journal = admin.get("/gantt/history?lead_id=15").json()
+    journal = login("admin").get("/gantt/history?lead_id=15").json()
     assert {x["kind"] for x in journal["items"][0]["changes"]} == {"crew", "date"}
     assert journal["items"][0]["state"] == "ok"
     assert work.crew_id == target_id

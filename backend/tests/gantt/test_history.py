@@ -75,8 +75,13 @@ def test_import_duplicate_author_and_permissions(login, api_db):
     assert admin.get("/gantt/history?end=2026-12-15").json()["total"] == 0
     manager = login()
     assert manager.get(URL).status_code == 403
-    assert manager.get(URL + "&lead_id=15").json()["summary"] is None
-    assert manager.get(URL + "&lead_id=16").json()["total"] == 0
+    assert manager.get(URL + "&lead_id=15").status_code == 403
+    assert (
+        manager.get(URL + "&lead_id=15&work_id=00000000-0000-0000-0000-000000000001").status_code
+        == 403
+    )
+    assert admin.get(URL + "&lead_id=15").json()["total"] == 3
+    assert admin.get(URL + "&lead_id=16").json()["total"] == 0
     for role in ["employee", "gantt_viewer", "accountant"]:
         assert login(role).get(URL + "&lead_id=15").status_code == 403
 

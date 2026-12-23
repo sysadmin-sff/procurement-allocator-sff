@@ -13,7 +13,7 @@ function open(role: UserRole, query = '') {
     items:[{id:'a', actor:'amo:2', name:'Анна', source:'amo', lead_id:15, number:'4672',
       at:'2026-12-15T04:59:00Z', state:'pending',
       changes:[{kind:'days', work:'Монтаж', label:'Дней', before:'2', after:'3'}]}],
-    summary:role==='admin' ? [{name:'Иван',actor:'user:2',fields:2,deals:1}] : null,
+    summary:[{name:'Иван',actor:'user:2',fields:2,deals:1}],
   });
   render(<MemoryRouter initialEntries={['/gantt/history'+query]}>
     <AuthContext.Provider value={{id:'x',role,name:'Test',email:'x@example.org'}}>
@@ -33,10 +33,16 @@ it.each(['employee','gantt_viewer','project_manager'] as const)('blocks global h
   expect(get).not.toHaveBeenCalled();
 });
 
-it('scopes manager history to the deal', async ()=>{
+it('blocks a manager opening a direct work link', async ()=>{
   const get = open('project_manager','?lead_id=15&work_id=abc');
+  expect(await screen.findByText('График')).toBeInTheDocument();
+  expect(get).not.toHaveBeenCalled();
+});
+
+it.each(['admin','superadmin'] as const)('opens deal history for %s', async role=>{
+  const get = open(role,'?lead_id=15&work_id=abc');
   expect(await screen.findByText('Требует сверки')).toBeInTheDocument();
-  expect(screen.queryByText('Активность сотрудников')).not.toBeInTheDocument();
+  expect(screen.getByText('Активность сотрудников')).toBeInTheDocument();
   await userEvent.click(screen.getByText('Вся сделка'));
   await waitFor(()=>expect(get).toHaveBeenCalledWith('/gantt/history?lead_id=15'));
 });

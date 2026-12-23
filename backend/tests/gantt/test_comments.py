@@ -81,7 +81,7 @@ def test_comments_round_trip(login, crm):
     ]
     assert client.patch(crm.path, json=changes).status_code == 200
     assert len(crm.patches) == 1
-    journal = client.get("/gantt/history?lead_id=15").json()
+    journal = login("admin").get("/gantt/history?lead_id=15").json()
     assert journal["total"] == 1
     assert journal["items"][0]["state"] == "ok"
     assert len(journal["items"][0]["changes"]) == 2

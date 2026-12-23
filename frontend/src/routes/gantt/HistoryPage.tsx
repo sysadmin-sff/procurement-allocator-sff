@@ -3,7 +3,7 @@ import { http } from '../../api/client';
 import { useCurrentUser } from '../../auth/AuthContext';
 import { ErrorBanner } from '../../components/ErrorBanner';
 import { useMeasurementsRequest } from '../measurements/useMeasurementsRequest';
-import { canEditGantt } from './access';
+import { canViewGanttHistory } from './access';
 import g from './Gantt.module.css';
 import s from './History.module.css';
 
@@ -31,14 +31,13 @@ const when = (value: string) => stamp.format(new Date(value));
 
 export function HistoryPage() {
   const {role} = useCurrentUser();
-  const [params] = useSearchParams();
-  if (!canEditGantt(role) || (role === 'project_manager' && !params.get('lead_id'))) {
+  if (!canViewGanttHistory(role)) {
     return <Navigate to="/gantt" replace />;
   }
-  return <Journal admin={role !== 'project_manager'} />;
+  return <Journal />;
 }
 
-function Journal({admin}: {admin: boolean}) {
+function Journal() {
   const [params, setParams] = useSearchParams();
   const key = params.toString();
   const request = useMeasurementsRequest(key, () => http.get<Report>('/gantt/history?' + key));
@@ -61,7 +60,7 @@ function Journal({admin}: {admin: boolean}) {
         <Link to="/gantt" className={g.toolButton}>← Гант</Link>
         <h1 className={g.title}>История изменений{scope}</h1>
         {params.has('work_id') && <button className={g.toolButton} onClick={() => filter({work_id:''})}>Вся сделка</button>}
-        {admin && lead && <Link to="/gantt/history" className={g.toolButton}>Все сделки</Link>}
+        {lead && <Link to="/gantt/history" className={g.toolButton}>Все сделки</Link>}
         <button className={g.toolButton} onClick={request.reload}>Обновить</button>
       </div>
       <div className={s.filters}>
@@ -78,7 +77,7 @@ function Journal({admin}: {admin: boolean}) {
       }}>
         <label>С<input name="start" type="date" defaultValue={params.get('start') || ''}/></label>
         <label>По<input name="end" type="date" defaultValue={params.get('end') || ''}/></label>
-        {admin && !lead && <label>Сделка<input name="number" placeholder="Номер или ID" defaultValue={params.get('number') || ''}/></label>}
+        {!lead && <label>Сделка<input name="number" placeholder="Номер или ID" defaultValue={params.get('number') || ''}/></label>}
         <label>Источник<select name="source" defaultValue={params.get('source') || ''}>
           <option value="">Все</option><option value="gantt">Гант</option><option value="amo">amoCRM</option>
         </select></label>
@@ -88,7 +87,7 @@ function Journal({admin}: {admin: boolean}) {
           {request.data?.works.filter(x=>x!==params.get('work')).map(x => <option key={x}>{x}</option>)}
         </select></label>}
         <label>Изменение<select name="kind" defaultValue={params.get('kind') || ''}>
-          <option value="">Все</option>{Object.entries(kinds).filter(([k])=>admin || k!=='settings').map(([k,n])=><option key={k} value={k}>{n}</option>)}
+          <option value="">Все</option>{Object.entries(kinds).map(([k,n])=><option key={k} value={k}>{n}</option>)}
         </select></label>
         <label>Смена бригады<input name="crew" placeholder="Было или стало" defaultValue={params.get('crew') || ''}/></label>
         <button type="submit">Применить</button>
@@ -101,7 +100,7 @@ function Journal({admin}: {admin: boolean}) {
     {request.status === 'loading' && <div role="status">Загрузка истории…</div>}
     {request.status === 'error' && <ErrorBanner error={request.error}/>}
     {report && <>
-      {admin && !!report.summary?.length && <section className={g.toolbar}>
+      {!!report.summary?.length && <section className={g.toolbar}>
         <h2 className={g.cardTitle}>Активность сотрудников</h2>
         <div className={s.scroll}><table className={s.table}>
           <thead><tr><th>Сотрудник</th>{Object.values(metrics).map(x=><th key={x}>{x}</th>)}</tr></thead>

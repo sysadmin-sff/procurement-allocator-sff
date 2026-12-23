@@ -6,7 +6,7 @@ from fastapi import Depends, HTTPException, Query, Response
 from sqlalchemy import select
 
 from app.core.database import get_db
-from app.gantt.access import require_gantt_edit
+from app.gantt.access import require_gantt_admin
 from app.gantt.config import ZONE
 from app.gantt.history import WORKS
 from app.gantt.models import GanttHistory, GanttHistoryCursor, GanttWork
@@ -59,7 +59,7 @@ def summarize(items):
 
 def history(
     response: Response,
-    user=Depends(require_gantt_edit),
+    _admin=Depends(require_gantt_admin),
     db=Depends(get_db),
     lead_id: int | None = Query(None, gt=0, le=9223372036854775807),
     work_id: UUID | None = None,
@@ -75,9 +75,6 @@ def history(
     page: int = Query(1, ge=1),
 ):
     response.headers["Cache-Control"] = "no-store"
-    admin = user.effective_role in ("admin", "superadmin")
-    if not admin and not lead_id:
-        raise HTTPException(403, "Выберите сделку")
     if work_id:
         obj = db.get(GanttWork, work_id)
         if not obj or obj.lead_id != lead_id:
@@ -142,7 +139,7 @@ def history(
         total=len(items),
         start=start,
         end=end,
-        summary=summarize(items) if admin else None,
+        summary=summarize(items),
         works=list(WORKS.values()),
         since=cursor.since if cursor else None,
         until=cursor.until if cursor else None,

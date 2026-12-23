@@ -1,0 +1,646 @@
+.pm-scope, .pm-scope * {
+  box-sizing: border-box;
+}
+.pm-scope {
+  font:
+    500 14px Manrope,
+    Arial,
+    sans-serif;
+  color: #162f33;
+  background: #f2f6f5;
+  font-variant-numeric: tabular-nums;
+  --teal: #006b5c;
+  --muted: #577075;
+  --rule: #dfe7e5;
+}
+.pm-scope,
+.pm-scope h1,
+.pm-scope h2,
+.pm-scope p,
+.pm-scope dd {
+  margin: 0;
+}
+.pm-scope button,
+.pm-scope input,
+.pm-scope select,
+.pm-scope textarea {
+  font: inherit;
+  color: inherit;
+}
+.pm-scope button {
+  background: none;
+  border: 0;
+  cursor: pointer;
+  padding: 0;
+}
+.pm-scope button:focus-visible,
+.pm-scope select:focus-visible,
+.pm-scope input:focus-visible,
+.pm-scope textarea:focus-visible {
+  outline: 3px solid #10897b;
+  outline-offset: 2px;
+}
+.pm-scope button:hover,
+.pm-scope a {
+  color: var(--teal);
+}
+.pm-scope .bound {
+  max-width: 1260px;
+  width: 94%;
+  margin: auto;
+}
+.pm-scope header {
+  background: white;
+  border-bottom: 1px solid var(--rule);
+}
+.pm-scope header > div,
+.pm-scope .heading,
+.pm-scope .line,
+.pm-scope .tools,
+.pm-scope .brand,
+.pm-scope .context,
+.pm-scope .switch,
+.pm-scope .big,
+.pm-scope .legend,
+.pm-scope .legend button,
+.pm-scope .risk button,
+.pm-scope .notice,
+.pm-scope .activity > div,
+.pm-scope .tools label,
+.pm-scope h2,
+.pm-scope .ico,
+.pm-scope dl div {
+  display: flex;
+  align-items: center;
+}
+.pm-scope header > div,
+.pm-scope .heading,
+.pm-scope .line,
+.pm-scope .legend,
+.pm-scope dl div {
+  justify-content: space-between;
+}
+.pm-scope header > div {
+  height: 58px;
+}
+.pm-scope .brand {
+  font-size: 15px;
+  font-weight: bold;
+  gap: 11px;
+  letter-spacing: -0.3px;
+}
+.pm-scope .logo {
+  background: #004e46;
+  color: white;
+  border-radius: 5px;
+  padding: 4px 9px;
+  letter-spacing: -0.6px;
+  font-size: 16px;
+}
+.pm-scope .context,
+.pm-scope .dates,
+.pm-scope small,
+.pm-scope .captions,
+.pm-scope .activity span,
+.pm-scope .tools h2 span,
+.pm-scope .big > span,
+.pm-scope dt {
+  color: var(--muted);
+}
+.pm-scope .context {
+  gap: 9px;
+  font-size: 13px;
+}
+.pm-scope .dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #0d917a;
+  margin-left: 9px;
+}
+.pm-scope .pm-main {
+  padding-bottom: 36px;
+}
+.pm-scope .heading {
+  padding: 22px 0;
+  gap: 12px;
+}
+.pm-scope h1 {
+  font-size: 29px;
+  letter-spacing: -1px;
+}
+.pm-scope .dates {
+  font-size: 13px;
+  margin-top: 4px;
+}
+.pm-scope .switch {
+  padding: 4px;
+  background: #e4ecea;
+  border-radius: 11px;
+  gap: 2px;
+}
+.pm-scope .switch button {
+  padding: 9px 16px;
+  border-radius: 8px;
+  font-weight: 700;
+  font-size: 13px;
+  white-space: nowrap;
+}
+.pm-scope .switch button[aria-pressed='true'] {
+  background: #005e52;
+  color: white;
+  box-shadow: 0 2px 5px #14352c17;
+}
+.pm-scope .small {
+  padding: 3px;
+  border-radius: 9px;
+  background: #edf3f1;
+}
+.pm-scope .small button {
+  font-size: 12px;
+  padding: 7px 11px;
+}
+.pm-scope .small button[aria-pressed='true'] {
+  color: #005e52;
+  background: white;
+}
+.pm-scope .panel {
+  border-radius: 15px;
+  border: 1px solid var(--rule);
+  background: white;
+  box-shadow: 0 2px 4px #233b3904;
+}
+.pm-scope .top {
+  display: grid;
+  grid-template-columns: 1.65fr 1fr;
+  gap: 16px;
+}
+.pm-scope h2 {
+  font-size: 18px;
+  letter-spacing: -0.4px;
+  gap: 9px;
+}
+.pm-scope .ico {
+  color: var(--muted);
+  padding: 4px;
+}
+.pm-scope .score,
+.pm-scope .risk {
+  padding: 19px 24px;
+}
+.pm-scope .big {
+  gap: 18px;
+  margin: 10px 0 14px;
+}
+.pm-scope .big strong {
+  font-size: 54px;
+  letter-spacing: -2.8px;
+  line-height: 1.2;
+  color: #043f39;
+}
+.pm-scope .big > span {
+  font-size: 13px;
+  line-height: 1.6;
+}
+.pm-scope .compare {
+  margin-left: auto;
+  display: flex;
+  gap: 22px;
+}
+.pm-scope .compare button {
+  text-align: left;
+  font-size: 13px;
+  color: var(--muted);
+}
+.pm-scope .compare button:hover b {
+  color: var(--teal);
+  text-decoration: underline;
+}
+.pm-scope .compare b {
+  display: block;
+  color: #1c383b;
+  font-size: 21px;
+  letter-spacing: -0.5px;
+}
+.pm-scope .bar {
+  display: flex;
+  gap: 3px;
+  height: 12px;
+  overflow: hidden;
+  border-radius: 4px;
+}
+.pm-scope .ok {
+  --s: #078271;
+  --p: #e3f5ef;
+  --t: #056454;
+}
+.pm-scope .late {
+  --s: #e9a343;
+  --p: #fff3dd;
+  --t: #915708;
+}
+.pm-scope .open {
+  --s: #d76050;
+  --p: #ffede8;
+  --t: #ab3c2e;
+}
+.pm-scope .empty {
+  --s: #92a4ab;
+  --p: #e7edef;
+  --t: #425b62;
+}
+.pm-scope .bar span,
+.pm-scope .legend i {
+  background: var(--s);
+}
+.pm-scope .legend {
+  margin-top: 13px;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.pm-scope .legend button {
+  gap: 6px;
+  font-size: 12px;
+}
+.pm-scope .legend button:hover {
+  text-decoration: underline;
+}
+.pm-scope .legend i {
+  width: 9px;
+  height: 9px;
+  border-radius: 3px;
+}
+.pm-scope .legend b {
+  font-size: 14px;
+}
+.pm-scope .risk {
+  display: flex;
+  flex-direction: column;
+}
+.pm-scope .risk h2 {
+  margin-bottom: 7px;
+}
+.pm-scope .risk button {
+  flex: 1;
+  min-height: 43px;
+  gap: 13px;
+  text-align: left;
+  font-size: 13px;
+  font-weight: 700;
+}
+.pm-scope .risk button + button {
+  border-top: 1px solid var(--rule);
+}
+.pm-scope .risk b {
+  width: 50px;
+  font-size: 20px;
+  letter-spacing: -0.7px;
+}
+.pm-scope .risk button:first-of-type b {
+  color: #b63e2c;
+}
+.pm-scope .risk svg {
+  margin-left: auto;
+  color: var(--muted);
+}
+.pm-scope .risk button:hover svg {
+  transform: translateX(3px);
+}
+.pm-scope .notice {
+  color: #4a6666;
+  font-size: 13px;
+  gap: 9px;
+  padding: 13px 3px;
+}
+.pm-scope .notice svg {
+  flex: none;
+}
+.pm-scope .notice button,
+.pm-scope .no button {
+  color: var(--teal);
+  font-weight: bold;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.pm-scope .activity {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  padding: 17px 0;
+}
+.pm-scope .activity > div {
+  gap: 14px;
+  padding: 0 24px;
+}
+.pm-scope .activity > div + div {
+  border-left: 1px solid var(--rule);
+}
+.pm-scope .activity .tile {
+  color: var(--teal);
+  background: #e6f4ef;
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+}
+.pm-scope .activity strong,
+.pm-scope .activity small,
+.pm-scope .task small,
+.pm-scope .note small {
+  display: block;
+}
+.pm-scope .activity strong {
+  font-size: 22px;
+  letter-spacing: -0.6px;
+  line-height: 1.4;
+}
+.pm-scope .activity span,
+.pm-scope .activity small {
+  font-size: 12px;
+}
+.pm-scope .list {
+  margin-top: 16px;
+  overflow: hidden;
+  scroll-margin-top: 10px;
+}
+.pm-scope .tools {
+  padding: 14px 22px;
+  gap: 12px;
+}
+.pm-scope .tools h2 {
+  margin-right: auto;
+}
+.pm-scope .tools label,
+.pm-scope .tools select {
+  gap: 9px;
+  padding: 0 12px;
+  border: 1px solid #d7e2de;
+  border-radius: 8px;
+  height: 36px;
+  background: white;
+  font-size: 13px;
+}
+.pm-scope .tools label {
+  color: var(--muted);
+}
+.pm-scope input {
+  border: none;
+  width: 165px;
+}
+.pm-scope .row {
+  display: grid;
+  width: 100%;
+  align-items: center;
+  grid-template-columns: 1.5fr 1.25fr 1.2fr 0.8fr 1fr 1.15fr 20px;
+  gap: 8px;
+  padding: 11px 22px;
+  text-align: left;
+}
+.pm-scope .captions {
+  font-size: 12px;
+  background: #f5f8f7;
+}
+.pm-scope .task {
+  border-top: 1px solid #edf1ef;
+  font-size: 13px;
+}
+.pm-scope .task:hover {
+  background: #f1faf6;
+}
+.pm-scope .task small {
+  margin-top: 2px;
+  font-size: 11px;
+}
+.pm-scope .task svg {
+  color: #91a7a4;
+}
+.pm-scope em {
+  display: inline-block;
+  border-radius: 6px;
+  font:
+    700 12px Manrope,
+    sans-serif;
+  background: var(--p);
+  color: var(--t);
+  padding: 5px 9px;
+}
+.pm-scope .no {
+  padding: 36px;
+  text-align: center;
+}
+.pm-scope dialog {
+  margin: 0 0 0 auto;
+  width: min(510px, 100%);
+  max-width: 100%;
+  height: 100%;
+  max-height: 100%;
+  border: 0;
+  padding: 0;
+  color: inherit;
+}
+.pm-scope dialog::backdrop {
+  background: #082e3266;
+}
+body:has(.pm-scope dialog[open]) {
+  overflow: hidden;
+}
+.pm-scope article {
+  padding: 28px;
+  min-height: 100%;
+  line-height: 1.6;
+}
+.pm-scope article h2 {
+  margin-bottom: 12px;
+}
+.pm-scope article h3 {
+  margin: 22px 0 9px;
+}
+.pm-scope article p {
+  margin: 14px 0;
+  overflow-wrap: anywhere;
+}
+.pm-scope .exit {
+  float: right;
+}
+.pm-scope dl div {
+  border-bottom: 1px solid var(--rule);
+  padding: 9px 0;
+  gap: 10px;
+}
+.pm-scope dd {
+  font-weight: bold;
+  text-align: right;
+}
+.pm-scope .event {
+  border-left: 3px solid #b3dbcd;
+  padding-left: 12px;
+  font-size: 13px;
+}
+.pm-scope textarea {
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+  min-height: 80px;
+  display: block;
+  width: 100%;
+  padding: 10px;
+  resize: vertical;
+}
+.pm-scope form button {
+  border-radius: 8px;
+  background: #006b5c;
+  padding: 9px 14px;
+  color: white !important;
+  margin-top: 8px;
+}
+.pm-scope form button:disabled {
+  opacity: 0.5;
+}
+.pm-scope .note {
+  background: #edf5f1;
+  padding: 11px;
+  border-radius: 8px;
+  white-space: pre-wrap;
+}
+@media (max-width: 1040px) {
+  .pm-scope .top {
+    grid-template-columns: 1.4fr 1fr;
+  }
+  .pm-scope .risk,
+  .pm-scope .score {
+    padding: 15px;
+  }
+  .pm-scope .legend {
+    justify-content: start;
+    gap: 9px;
+  }
+  .pm-scope .activity > div {
+    padding: 0 14px;
+  }
+  .pm-scope .activity .tile {
+    display: none;
+  }
+  .pm-scope .compare {
+    gap: 9px;
+  }
+}
+@media (max-width: 840px) {
+  .pm-scope .top {
+    grid-template-columns: 1fr;
+  }
+  .pm-scope .heading {
+    align-items: start;
+    flex-direction: column;
+  }
+  .pm-scope .row {
+    grid-template-columns: 1.3fr 1fr 1fr 1fr;
+  }
+  .pm-scope .row > span:nth-child(4),
+  .pm-scope .row > span:nth-child(5),
+  .pm-scope .row > svg {
+    display: none;
+  }
+  .pm-scope .tools {
+    flex-wrap: wrap;
+  }
+  .pm-scope .tools h2 {
+    width: 100%;
+  }
+}
+@media (max-width: 620px) {
+  .pm-scope .bound {
+    width: 94%;
+  }
+  .pm-scope .context {
+    font-size: 0;
+    gap: 0;
+  }
+  .pm-scope .dates {
+    font-size: 12px;
+  }
+  .pm-scope .heading {
+    padding: 15px 0;
+  }
+  .pm-scope h1 {
+    font-size: 24px;
+  }
+  .pm-scope .switch {
+    width: 100%;
+  }
+  .pm-scope .switch button {
+    flex: 1;
+    padding: 9px 5px;
+    font-size: 12px;
+  }
+  .pm-scope .line {
+    align-items: start;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .pm-scope .big {
+    flex-wrap: wrap;
+    gap: 10px;
+  }
+  .pm-scope .big strong {
+    font-size: 40px;
+  }
+  .pm-scope .compare {
+    width: 100%;
+    gap: 25px;
+  }
+  .pm-scope .compare button,
+  .pm-scope .compare b {
+    display: inline;
+    font-size: 14px;
+  }
+  .pm-scope .compare b {
+    margin-left: 6px;
+  }
+  .pm-scope .legend button {
+    width: 47%;
+    font-size: 11px;
+  }
+  .pm-scope .notice {
+    font-size: 12px;
+    align-items: start;
+    flex-wrap: wrap;
+  }
+  .pm-scope .notice span {
+    flex: 1;
+  }
+  .pm-scope .notice button {
+    margin-left: 28px;
+  }
+  .pm-scope .activity {
+    grid-template-columns: 1fr 1fr;
+    row-gap: 16px;
+  }
+  .pm-scope .activity strong {
+    font-size: 18px;
+  }
+  .pm-scope .activity div:nth-child(3) {
+    border: 0;
+  }
+  .pm-scope .tools,
+  .pm-scope .row {
+    padding: 12px;
+  }
+  .pm-scope .tools label,
+  .pm-scope .tools select {
+    width: 100%;
+  }
+  .pm-scope .captions {
+    display: none;
+  }
+  .pm-scope .row {
+    grid-template-columns: 1fr 1fr;
+  }
+  .pm-scope .row span:nth-child(even) {
+    text-align: right;
+  }
+  .pm-scope article {
+    padding: 20px;
+  }
+}
+.pm-scope .pm-status {
+  padding: 36px 0;
+}

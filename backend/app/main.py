@@ -91,6 +91,13 @@ if GanttFlags().enabled:
     app.state.enabled_modules.append("gantt")
     app.include_router(gantt_settings_router, include_in_schema=public_gantt)
 
+# «Контроль PM» (ADR-0091): reads the pm_data SQLite filled by pm-worker.
+if os.getenv("PM_ENABLED") == "1":
+    from app.pm.router import router as pm_router
+
+    app.include_router(pm_router, include_in_schema=False)
+    app.state.enabled_modules.append("pm")
+
 
 @app.on_event("startup")
 def _bootstrap_admin_on_startup() -> None:

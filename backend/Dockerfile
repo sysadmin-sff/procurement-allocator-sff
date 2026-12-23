@@ -37,6 +37,8 @@ COPY alembic.ini ./alembic.ini
 COPY data ./data
 
 RUN mkdir -p /run/gantt && chown app:app /run/gantt
+# ADR-0091: seeds the pm_data volume; group-writable for pm-worker (uid 1000, gid app).
+RUN mkdir -p /data/pm && chown app:app /data/pm && chmod 775 /data/pm
 USER app
 
 # Binds 0.0.0.0 *inside the container* so other containers on the compose

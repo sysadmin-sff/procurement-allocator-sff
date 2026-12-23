@@ -201,6 +201,11 @@ export function AppLayout() {
               )}
             </>
           )}
+          {modules.includes('pm') && (
+            <NavLink to="/pm" className={({ isActive }) => (isActive ? styles.navItemActive : styles.navItem)}>
+              Контроль PM
+            </NavLink>
+          )}
         </nav>
         <div className={styles.userBlock} ref={userBlockRef}>
           {userMenuItems.length > 0 ? (

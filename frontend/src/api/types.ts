@@ -1,6 +1,6 @@
 export type AssignableRole = 'admin' | 'employee' | 'accountant' | 'project_manager';
 export type UserRole = AssignableRole | 'superadmin';
-export type AppModule = 'procurement' | 'users' | 'measurements' | 'installation' | 'gantt';
+export type AppModule = 'procurement' | 'users' | 'measurements' | 'installation' | 'gantt' | 'pm';
 
 /** Response body of GET /auth/me — see ADR-0024 §2/§4. */
 export interface CurrentUser {

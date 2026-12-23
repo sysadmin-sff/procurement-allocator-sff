@@ -8,6 +8,7 @@ const home: Record<AppModule, string> = {
   installation: '/installation',
   gantt: '/gantt',
   users: '/users',
+  pm: '/pm',
 };
 
 export function ModuleRoute({ section }: { section?: AppModule }) {

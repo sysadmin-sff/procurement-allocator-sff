@@ -72,3 +72,13 @@ install -m 700 deploy/auto-release.sh "$HOME/.local/bin/procurement-release"
 Не сохранять данные выполнений. Не запускать одновременно gantt-worker или backfill.
 После обновления кода обработчика пересоздать сервис указанной командой.
 Для остановки применить stop crm-events и приостановить соответствующую подписку.
+
+## Контроль PM (ADR-0091)
+
+Первый запуск после ручного выпуска, в корне проекта:
+`docker compose --profile pm up -d --no-deps pm-worker`. Требуются
+`backend/.env.measurements` и `~/.config/sff-pm/{ringcentral,google-workspace}.json`.
+Журнал — `docker compose --profile pm logs --tail 50 pm-worker`. Первая
+синхронизация занимает несколько минут, до неё страница /pm сообщает об этом.
+Остановка — `docker compose --profile pm stop pm-worker`, панель покажет
+последний срез. Для отключения страницы установите `PM_ENABLED` в "0".

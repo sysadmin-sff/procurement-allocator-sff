@@ -69,6 +69,37 @@ flowchart LR
     SessionDB -.->|require_procurement| OrderGen
 ```
 
+## Пилот контроля PM · ADR-0090
+
+```mermaid
+flowchart LR
+    CLI["app.pm refresh"] -->|SSH tech| Read["amo_read в measurements-worker"]
+    Read -->|два PM| Channels["Одноразовый контейнер · RC и Workspace"]
+    Channels -->|задачи и агрегаты| Local[(Локальный SQLite)]
+    Local --> Report["pm.report · период 30 суток по ET"]
+    Report --> API["FastAPI 127.0.0.1"]
+    API --> Panel["React pm.html"]
+    Panel -->|локальная заметка через API| Local
+    Report --> Copy["Автономный HTML без заметок"]
+```
+
+Отдельный запуск вне основного контура авторизации. Только рабочий компьютер
+оператора. [Запуск и ограничения](pm-pilot.md).
+
+### В основном приложении · ADR-0091
+
+```mermaid
+flowchart LR
+    Worker["pm-worker · каждые 15 мин"] -->|только чтение| Amo["amoCRM"]
+    Worker -->|агрегаты| RC["RingCentral и Workspace"]
+    Worker --> Vol[(SQLite на томе pm_data)]
+    Vol --> Router["backend /pm · require_module pm"]
+    Router --> Page["React /pm · только superadmin"]
+    Page -->|заметка · CSRF| Router
+```
+
+Модуль `pm` не назначается ролям, `can_access` пропускает только владельца.
+
 ## Границы модулей
 
 - **Auth** — Google Workspace OIDC (authorization code + PKCE), сессии в БД

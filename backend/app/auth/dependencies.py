@@ -63,6 +63,8 @@ MODULE_ROLES = {
     "measurements": {"admin", "accountant"},
     "installation": {"admin", "accountant"},
     "gantt": {"admin", "project_manager"},
+    # ADR-0091: no assignable role; only the superadmin owner passes can_access.
+    "pm": set(),
 }
 
 

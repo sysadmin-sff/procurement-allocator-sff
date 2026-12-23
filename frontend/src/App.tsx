@@ -21,6 +21,7 @@ import {
   ProjectBuilderPage,
   ProjectRouterPage,
   ProjectsListPage,
+  PmPage,
   ProjectTemplatesPage,
   PurchaseRecordsPage,
   SupplierDetailPage,
@@ -72,6 +73,9 @@ function App() {
           <Route path="/gantt/problems" element={<GanttProblemsPage />} />
           <Route path="/gantt/crews" element={<GanttSettingsPage key="crews" crewsOnly />} />
           <Route path="/gantt/settings" element={<GanttSettingsPage />} />
+        </Route>
+        <Route element={<ModuleRoute section="pm" />}>
+          <Route path="/pm" element={<PmPage />} />
         </Route>
       </Route>
     </Routes>

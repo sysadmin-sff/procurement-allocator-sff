@@ -28,6 +28,9 @@ services:
       GANTT_MOVES_ENABLED: "0"
       GANTT_OWNER_MOVES: "proxy"
       GANTT_SYNC_ENABLED: "false"
+      # ADR-0091: «Контроль PM», owner only. Data comes from pm-worker.
+      PM_ENABLED: "1"
+      PM_DB_PATH: /data/pm/pm.db
     build:
       context: ./backend
       dockerfile: Dockerfile
@@ -39,6 +42,7 @@ services:
         condition: service_healthy
     volumes:
       - gantt_socket:/run/gantt:ro
+      - pm_data:/data/pm
     # Published to the host loopback only (127.0.0.1), not 0.0.0.0 — reachable
     # from host-level nginx via localhost:8000, unreachable from outside the
     # host. See docker-compose vs. nginx placement note in DEPLOYMENT.md /
@@ -143,6 +147,46 @@ services:
         max-size: "10m"
         max-file: "5"
 
+  # ADR-0091. «Контроль PM»: read-only amoCRM, RingCentral and Workspace sync
+  # every 15 minutes into the pm_data SQLite. Started only with `--profile pm`.
+  # Runs as the host owner (uid 1000) to read ~/.config/sff-pm (mode 600) and
+  # with gid app to share the database with backend. No database credentials.
+  pm-worker:
+    profiles: ["pm"]
+    image: procurement-allocator-sff-backend:latest
+    restart: unless-stopped
+    command: ["python", "-m", "app.pm.worker"]
+    user: "1000:999"
+    env_file:
+      - backend/.env.measurements
+    environment:
+      PM_DB_PATH: /data/pm/pm.db
+      PM_SECRETS_DIR: /run/secrets/sff-pm
+      PM_SYNC_SECONDS: "900"
+    volumes:
+      - pm_data:/data/pm
+      - ${HOME}/.config/sff-pm:/run/secrets/sff-pm:ro
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    stop_grace_period: 30s
+    healthcheck:
+      test: ["CMD", "python", "-m", "app.pm.healthcheck"]
+      interval: 5m
+      timeout: 15s
+      retries: 2
+      start_period: 30m
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
 volumes:
   postgres_data:
   gantt_socket:
+  pm_data:

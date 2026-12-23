@@ -21,3 +21,4 @@ export { MeasurementsPage } from './measurements/MeasurementsPage';
 export { MeasurementVisitsPage } from './measurements/MeasurementVisitsPage';
 export { PriceMatrixPage } from './price-matrix/PriceMatrixPage';
 export { PriceDynamicsPage } from './price-matrix/PriceDynamicsPage';
+export { PmPage } from './pm/PmPage';

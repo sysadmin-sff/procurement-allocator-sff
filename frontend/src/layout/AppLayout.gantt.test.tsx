@@ -35,6 +35,13 @@ describe('AppLayout — Гант', () => {
     expect(measurements.compareDocumentPosition(link) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
+  it('shows PM control only when the backend grants the module', () => {
+    renderLayout('/projects', { ...employee, role: 'admin', modules: ['procurement', 'users'] });
+    expect(screen.queryByRole('link', { name: 'Контроль PM' })).not.toBeInTheDocument();
+    renderLayout('/projects', { ...employee, role: 'superadmin', modules: ['procurement', 'pm'] });
+    expect(screen.getByRole('link', { name: 'Контроль PM' })).toHaveAttribute('href', '/pm');
+  });
+
   it('hides unpublished modules from admins', () => {
     renderLayout('/projects', { ...employee, role: 'admin', modules: ['procurement', 'users'] });
     expect(screen.queryByRole('link', {name: 'Гант'})).not.toBeInTheDocument();

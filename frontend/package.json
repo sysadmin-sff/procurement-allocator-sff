@@ -4,6 +4,7 @@
   "version": "0.0.0",
   "type": "module",
   "scripts": {
+    "build:pm": "tsc -b && vite build --config vite.pm.ts",
     "dev": "vite",
     "build": "tsc -b && vite build",
     "lint": "oxlint",

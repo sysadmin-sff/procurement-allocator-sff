@@ -65,6 +65,10 @@ health() {
 }
 restart() {
     "${compose[@]}" up -d --no-deps --no-build --force-recreate backend measurements-worker
+    # ADR-0091: pm-worker runs the backend image; recreate it once it was started by hand.
+    if [[ -n $(docker compose --profile pm ps -q pm-worker) ]]; then
+        docker compose --profile pm up -d --no-deps --no-build --force-recreate pm-worker
+    fi
 }
 dist="$PWD/deploy/frontend_dist"
 rollback() {

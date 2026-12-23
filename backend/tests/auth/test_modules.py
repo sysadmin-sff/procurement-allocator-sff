@@ -10,7 +10,7 @@ from app.models.user import OWNER_EMAIL
 @pytest.mark.parametrize(
     "role,expected",
     [
-        ("admin", set(MODULE_ROLES)),
+        ("admin", set(MODULE_ROLES) - {"pm"}),
         ("employee", {"procurement"}),
         ("project_manager", {"gantt"}),
         ("accountant", {"measurements", "installation"}),

@@ -63,5 +63,5 @@ def test_gantt_writer_is_an_isolated_profile(services):
     assert "ports" not in writer and "--uds" in writer["command"]
     assert writer["environment"]["GANTT_OWNER_MOVES"] == "writer"
     assert services["backend"]["environment"]["GANTT_OWNER_MOVES"] == "proxy"
-    assert services["backend"]["volumes"] == ["gantt_socket:/run/gantt:ro"]
+    assert services["backend"]["volumes"] == ["gantt_socket:/run/gantt:ro", "pm_data:/data/pm"]
     assert writer["volumes"] == ["gantt_socket:/run/gantt"]

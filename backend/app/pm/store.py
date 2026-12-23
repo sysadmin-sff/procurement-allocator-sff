@@ -6,7 +6,7 @@ from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 
-from .report import report, stamp
+from .report import interval, report, stamp
 
 HOME = Path(os.environ.get("LOCALAPPDATA", Path.home())) / "SFF-PM"
 # On the server PM_DB_PATH points at the pm_data volume (ADR-0091).
@@ -35,6 +35,10 @@ def connect(path=DB):
         CREATE TABLE IF NOT EXISTS pm_note(
             seq INTEGER PRIMARY KEY, task INTEGER NOT NULL, note TEXT NOT NULL,
             author TEXT, created TEXT DEFAULT CURRENT_TIMESTAMP);
+        CREATE TABLE IF NOT EXISTS pm_verdict(
+            seq INTEGER PRIMARY KEY, kind TEXT NOT NULL, ref TEXT NOT NULL,
+            pm TEXT NOT NULL, due TEXT NOT NULL, action TEXT NOT NULL,
+            proof TEXT NOT NULL, author TEXT NOT NULL, created TEXT DEFAULT CURRENT_TIMESTAMP);
         CREATE TABLE IF NOT EXISTS pm_sync(
             id INTEGER PRIMARY KEY CHECK (id = 1), attempt INTEGER NOT NULL,
             ok INTEGER NOT NULL);
@@ -95,7 +99,9 @@ def add_note(db, task, note, author=None):
     return True
 
 
-def latest(db, include_notes=True):
+def latest(db, include_notes=True, since=None, until=None):
+    if not db.in_transaction:
+        db.execute("BEGIN")
     head = db.execute(
         "SELECT start,stop,channels,missing FROM pm_snapshot ORDER BY stop DESC LIMIT 1"
     ).fetchone()
@@ -105,7 +111,38 @@ def latest(db, include_notes=True):
     rows = [
         json.loads(r[0]) for r in db.execute("SELECT payload FROM pm_task WHERE stop=?", (end,))
     ]
-    view = report(start, end, rows, json.loads(channels), missing)
+    a, b, period = interval(start, end, since, until)
+    moves = {}
+    cases = {}
+    journal = []
+    fields = "seq kind ref pm due action proof author created".split()
+    for row in db.execute("SELECT * FROM pm_verdict ORDER BY seq DESC"):
+        item = dict(zip(fields, row, strict=True))
+        if item["kind"] == "move":
+            moves.setdefault(item["ref"], item)
+        else:
+            cases.setdefault((item["kind"], item["ref"]), item)
+        if period["since"] <= item["due"] <= period["until"]:
+            journal.append(item)
+    selected = [v for v in cases.values() if period["since"] <= v["due"] <= period["until"]]
+    view = report(
+        a,
+        b,
+        rows,
+        json.loads(channels),
+        missing,
+        narrowed=(a, b) != (start, end),
+        decisions=moves,
+        cases=selected,
+    )
+    view.update(
+        period=period,
+        cases=selected if include_notes else [],
+        journal=journal if include_notes else [],
+    )
+    if not include_notes:
+        for task in view["rows"].values():
+            task["decision"] = None
     view.update(snapshot=end, notes={})
     sync = db.execute("SELECT attempt, ok FROM pm_sync").fetchone()
     if sync:

@@ -10,6 +10,9 @@ afterEach(() => {
 function snapshot(): PmSnapshot {
   const group = {
     total: 1,
+    rated: 1,
+    pending: 0,
+    review: 0,
     ids: [7],
     ok: 0,
     open: 1,
@@ -39,15 +42,26 @@ function snapshot(): PmSnapshot {
     start: '01.12',
     end: '02.12',
     snapshot: 1,
+    period: {
+      min: '2026-12-01',
+      max: '2026-12-02',
+      since: '2026-12-01',
+      until: '2026-12-02',
+      week: '2026-12-01',
+    },
+    cases: [],
+    journal: [],
     missing: 0,
     notes: {},
     labels: {
+      pending: 'До конца дня',
+      review: 'На проверке',
       ok: 'В срок',
       late: 'Поздно',
       empty: 'Без результата',
       open: 'Просрочено',
     },
-    panels: { first: groups, last: groups },
+    panels: { day: groups, first: groups, last: groups },
     work: { team: {}, Jackie: {}, Robert: {} },
     rows: {
       7: {
@@ -59,6 +73,8 @@ function snapshot(): PmSnapshot {
         actor: null,
         closed: null,
         result: null,
+        day: '01.12',
+        dayInfo: info,
         first: '01.12',
         last: '01.12',
         changes: 0,
@@ -93,7 +109,11 @@ it('loads through the app API inside the main layout and saves notes there', asy
   const data = snapshot();
   const saved = {
     ...data,
-    notes: { 7: [{ note: 'Уточнить', created: '2026-12-23 10:00:00', author: 'Owner' }] },
+    notes: {
+      7: [
+        { note: 'Уточнить', created: '2026-12-23 10:00:00', author: 'Owner' },
+      ],
+    },
   };
   const api: PanelApi = {
     load: vi.fn().mockResolvedValue(data),
@@ -103,14 +123,59 @@ it('loads through the app API inside the main layout and saves notes there', asy
   render(<Panel api={api} embedded />);
   await user.click(await screen.findByText('#7'));
   expect(screen.queryByText('Screen Factory Florida')).not.toBeInTheDocument();
-  await user.type(screen.getByPlaceholderText('Что уточнить у руководителя?'), 'Уточнить');
+  await user.type(
+    screen.getByPlaceholderText('Что уточнить у руководителя?'),
+    'Уточнить',
+  );
   await user.click(screen.getByRole('button', { name: 'Сохранить' }));
-  expect(api.addNote).toHaveBeenCalledWith(7, 1, 'Уточнить');
+  expect(api.addNote).toHaveBeenCalledWith(
+    7,
+    1,
+    'Уточнить',
+    '?since=2026-12-01&until=2026-12-02',
+  );
   expect(await screen.findByText(/Owner/)).toBeInTheDocument();
 });
 
 it('explains a missing first sync instead of a local server error', async () => {
-  const api: PanelApi = { load: vi.fn().mockRejectedValue(new Error()), addNote: vi.fn() };
+  const api: PanelApi = {
+    load: vi.fn().mockRejectedValue(new Error()),
+    addNote: vi.fn(),
+  };
   render(<Panel api={api} embedded />);
-  expect(await screen.findByRole('status')).toHaveTextContent('Первая синхронизация');
+  expect(await screen.findByRole('status')).toHaveTextContent(
+    'Первая синхронизация',
+  );
+});
+
+it('requests an inclusive date range and keeps it for notes', async () => {
+  const data = snapshot();
+  const api: PanelApi = {
+    load: vi
+      .fn()
+      .mockResolvedValueOnce(data)
+      .mockResolvedValue({
+        ...data,
+        period: { ...data.period, since: data.period.max },
+      }),
+    addNote: vi.fn().mockRejectedValue(new Error()),
+  };
+  const user = userEvent.setup();
+  render(<Panel api={api} embedded />);
+  await user.click(await screen.findByText('День среза'));
+  expect(api.load).toHaveBeenLastCalledWith(
+    '?since=2026-12-02&until=2026-12-02',
+  );
+  await user.click(screen.getByText('#7'));
+  await user.type(
+    screen.getByPlaceholderText('Что уточнить у руководителя?'),
+    'Проверка',
+  );
+  await user.click(screen.getByRole('button', { name: 'Сохранить' }));
+  expect(api.addNote).toHaveBeenCalledWith(
+    7,
+    1,
+    'Проверка',
+    '?since=2026-12-02&until=2026-12-02',
+  );
 });

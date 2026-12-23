@@ -5,9 +5,9 @@ import '@fontsource/manrope/latin-700.css';
 import '@fontsource/manrope/cyrillic-700.css';
 import './pm.css';
 
-type Mode = 'first' | 'last';
+type Mode = 'day' | 'first' | 'last';
 type PM = 'team' | 'Jackie' | 'Robert';
-type State = 'ok' | 'late' | 'open' | 'empty';
+type State = 'pending' | 'review' | 'ok' | 'late' | 'open' | 'empty';
 type Filter = State | 'all' | 'other' | 'past' | 'moved' | 'before' | 'notes';
 type Info = { pm: string; state: State; other: boolean; before: boolean };
 type Task = {
@@ -21,6 +21,10 @@ type Task = {
   closed: string | null;
   changes: number;
   past: number;
+  day: string;
+  dayInfo: Info;
+  moveKey?: string;
+  decision?: Entry;
   first: string;
   last: string;
   moves: string[][];
@@ -30,6 +34,16 @@ type Task = {
 };
 type Group = Record<State, number> & {
   total: number;
+  rated: number;
+  kpi?: {
+    score: number | null;
+    coverage: number;
+    size: number;
+    items: Record<
+      Category,
+      { weight: number; ok: number; total: number; score: number | null }
+    >;
+  };
   ids: number[];
   score: number | null;
   bars: number[];
@@ -41,7 +55,28 @@ type Group = Record<State, number> & {
   closed: number;
 };
 type Activity = { total: number; incoming: number; outgoing: number };
+type Period = {
+  since: string;
+  until: string;
+  min: string;
+  max: string;
+  week: string;
+};
+type Category = 'task' | 'deal' | 'response' | 'risk';
+type Decision = {
+  kind: Exclude<Category, 'task'> | 'move';
+  ref: string;
+  due?: string;
+  pm?: string;
+  proof: string;
+  action: 'accept' | 'reject' | 'undo';
+  previous: number;
+};
+type Entry = Decision & { seq: number; author: string; created: string };
 type Snapshot = {
+  period: Period;
+  cases: Entry[];
+  journal: Entry[];
   start: string;
   end: string;
   snapshot: number;
@@ -57,18 +92,33 @@ type Snapshot = {
   sync?: { attempt: string; ok: boolean };
 };
 export type PanelApi = {
-  load: () => Promise<Snapshot>;
-  addNote: (task: number, snapshot: number, note: string) => Promise<Snapshot>;
+  decide?: (body: Decision, query: string) => Promise<Snapshot>;
+  load: (query?: string) => Promise<Snapshot>;
+  addNote: (
+    task: number,
+    snapshot: number,
+    note: string,
+    query: string,
+  ) => Promise<Snapshot>;
 };
 export type { Snapshot as PmSnapshot };
 const localApi: PanelApi = {
-  load: () =>
-    fetch('/api/pm').then((r) => {
+  decide: async (body, query) => {
+    const r = await fetch('/api/pm/verdict' + query, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-PM': 'review' },
+      body: JSON.stringify(body),
+    });
+    if (!r.ok) throw Error();
+    return r.json();
+  },
+  load: (query = '') =>
+    fetch('/api/pm' + query).then((r) => {
       if (!r.ok) throw Error();
       return r.json();
     }),
-  addNote: async (task, snapshot, note) => {
-    const r = await fetch('/api/pm/' + task + '/notes', {
+  addNote: async (task, snapshot, note, query) => {
+    const r = await fetch('/api/pm/' + task + '/notes' + query, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'X-PM': 'review' },
       body: JSON.stringify({ snapshot, note }),
@@ -88,7 +138,7 @@ const names = {
   Jackie: 'Jackie Kori',
   Robert: 'Robert Brown',
 };
-const states: State[] = ['ok', 'late', 'open', 'empty'];
+const states: State[] = ['ok', 'late', 'open', 'empty', 'pending', 'review'];
 const icons = {
   call: 'M6 3h3l2 5-2 2a15 15 0 0 0 5 5l2-2 5 2v3q0 3-3 3C10 20 4 14 3 6q0-3 3-3Z',
   sms: 'M4 4h16a1 1 0 0 1 1 1v12H9l-6 4V5a1 1 0 0 1 1-1ZM7 9h10M7 13h6',
@@ -132,11 +182,25 @@ export function Panel({
   const [data, setData] = useState(window.PM_DATA);
   const [failed, setFailed] = useState(false);
   const [pm, setPM] = useState<PM>('team');
-  const [mode, setMode] = useState<Mode>('last');
+  const [mode, setMode] = useState<Mode>('day');
   const [filter, setFilter] = useState<Filter>('all');
   const [query, setQuery] = useState('');
   const [selected, setSelected] = useState<number>();
   const [info, setInfo] = useState(false);
+  const [checking, setChecking] = useState(false);
+  const [loading, setLoading] = useState(false);
+  async function change(query: string) {
+    setLoading(true);
+    setFailed(false);
+    try {
+      setData(await api.load(query));
+      reset();
+    } catch {
+      setFailed(true);
+    } finally {
+      setLoading(false);
+    }
+  }
   const list = useRef<HTMLElement>(null);
   useEffect(() => {
     if (!window.PM_DATA)
@@ -160,7 +224,7 @@ export function Panel({
   const d = data,
     g = d.panels[mode][pm],
     a = d.work[pm],
-    field = mode === 'last' ? 'lastInfo' : 'firstInfo';
+    field = `${mode}Info` as const;
   const filters: Record<Filter, string> = {
     all: 'Все задачи',
     ...d.labels,
@@ -244,6 +308,61 @@ export function Panel({
             ))}
           </div>
         </div>
+        {!window.PM_DATA && (
+          <Dates
+            key={params(d.period)}
+            p={d.period}
+            change={change}
+            busy={loading}
+          />
+        )}
+        {failed && (
+          <p role="alert">
+            Не удалось изменить период. Обновите страницу, чтобы получить
+            доступные даты.
+          </p>
+        )}
+        {mode === 'day' && g.kpi && (
+          <section className="metrics panel">
+            <div>
+              <small>Предварительный KPI</small>
+              <strong>
+                {d.sync?.ok === false || d.missing > 0
+                  ? 'Данные неполные'
+                  : g.kpi.score === null
+                    ? 'Нет оценки'
+                    : g.kpi.score.toFixed(1).replace('.', ',') + ' / 10'}
+              </strong>
+              <small>
+                {g.kpi.coverage} из 4 · случаев {g.kpi.size}
+              </small>
+            </div>
+            {(Object.keys(g.kpi.items) as Category[]).map((k) => {
+              const item = g.kpi!.items[k];
+              return (
+                <div key={k}>
+                  <small>
+                    {titles[k]} · вес {item.weight}
+                  </small>
+                  <strong>{pct(item.score)}</strong>
+                  <small>
+                    {item.total
+                      ? item.ok + ' из ' + item.total
+                      : k === 'task'
+                        ? 'Нет оценённых задач'
+                        : 'Нет проверок'}
+                  </small>
+                </div>
+              );
+            })}
+            {!window.PM_DATA && api.decide && (
+              <button disabled={loading} onClick={() => setChecking(true)}>
+                Проверки
+                <br />и журнал ↗
+              </button>
+            )}
+          </section>
+        )}
         <div className="top">
           <section className="score panel">
             <div className="line">
@@ -258,7 +377,7 @@ export function Panel({
                 </button>
               </h2>
               <div className="switch small">
-                {(['last', 'first'] as const).map((m) => (
+                {(['day', 'last', 'first'] as const).map((m) => (
                   <button
                     key={m}
                     aria-pressed={mode === m}
@@ -267,7 +386,11 @@ export function Panel({
                       reset();
                     }}
                   >
-                    {m === 'last' ? 'Последний срок' : 'Первый срок'}
+                    {m === 'day'
+                      ? 'До конца дня'
+                      : m === 'last'
+                        ? 'Последний'
+                        : 'Первый'}
                   </button>
                 ))}
               </div>
@@ -275,9 +398,9 @@ export function Panel({
             <div className="big">
               <strong>{pct(g.score)}</strong>
               <span>
-                {g.ok} из {g.total}
+                {g.ok} из {g.rated}
                 <br />
-                цель 95%
+                {mode === 'day' ? 'оценено за период' : 'по минутам'}
               </span>
               <div className="compare">
                 {(['Jackie', 'Robert'] as const).map((p) => (
@@ -310,14 +433,19 @@ export function Panel({
           </section>
           <section className="panel risk">
             <h2>Требуют проверки</h2>
-            {(['open', 'past', 'other'] as const).map((k, i) => (
+            {(mode === 'day'
+              ? (['open', 'review', 'other'] as const)
+              : (['open', 'past', 'other'] as const)
+            ).map((k, i) => (
               <button key={k} onClick={() => focus(k)}>
                 <b>{g[k]}</b>
                 <span>
                   {
                     [
                       'Открыты после дедлайна',
-                      'Срок продлили после истечения',
+                      mode === 'day'
+                        ? 'Уточнить перенос или дату'
+                        : 'Срок продлили после истечения',
                       'Закрыл другой сотрудник',
                     ][i]
                   }
@@ -330,14 +458,16 @@ export function Panel({
         <div className="notice">
           <Icon name="info" />
           <span>
-            Общая оценка пока недоступна. Согласования переносов и качество
-            ответов не проверены.
-            {d.missing > 0 && ' Неполная история задач — ' + d.missing + '.'}
+            {mode === 'day'
+              ? 'Остаток дня и задачи на проверке не влияют на балл. Сделки, ответы и риски проверяются вручную. Почта исключена.'
+              : 'Сравнение по точному времени срока. На KPI не влияет.'}
+            {d.missing > 0 &&
+              ' Неполная история во всём срезе — ' + d.missing + '.'}
           </span>
           <button onClick={() => setInfo(true)}>Методика</button>
         </div>
         <section className="activity panel">
-          {(['call', 'sms', 'calendar', 'gmail'] as const).map((k) => {
+          {(['call', 'sms', 'calendar'] as const).map((k) => {
             const v = a[k];
             return (
               <div key={k}>
@@ -355,21 +485,13 @@ export function Panel({
                       }[k]
                     }
                   </span>
-                  <strong>
-                    {!v
-                      ? 'Нет данных'
-                      : k === 'gmail'
-                        ? 'Подключён'
-                        : num(v.total)}
-                  </strong>
+                  <strong>{!v ? 'Нет данных' : num(v.total)}</strong>
                   <small>
                     {!v
-                      ? 'Проверьте источник'
+                      ? 'Нет разбивки за период'
                       : k === 'calendar'
                         ? 'События за период'
-                        : k === 'gmail'
-                          ? 'Ответы не оценены'
-                          : v.incoming + ' вх. · ' + v.outgoing + ' исх.'}
+                        : v.incoming + ' вх. · ' + v.outgoing + ' исх.'}
                   </small>
                 </div>
               </div>
@@ -416,6 +538,7 @@ export function Panel({
           {results.map((t) => (
             <button
               key={t.id}
+              disabled={loading}
               className="row task"
               onClick={() => setSelected(t.id)}
             >
@@ -444,21 +567,30 @@ export function Panel({
           )}
         </section>
       </div>
-      {selected && (
+      {checking && (
+        <Drawer close={() => setChecking(false)}>
+          <h2>Проверки и журнал</h2>
+          <Review d={d} api={api} pm={pm} save={setData} />
+        </Drawer>
+      )}
+      {selected && d.rows[selected] && (
         <Details
           d={d}
           t={d.rows[selected]}
           api={api}
           embedded={embedded}
           onClose={() => setSelected(undefined)}
-          onSave={setData}
+          onSave={(v) => {
+            setData(v);
+            if (!v.rows[selected]) setSelected(undefined);
+          }}
         />
       )}
       {info && (
         <Drawer close={() => setInfo(false)}>
           <h2>Как считаем сроки</h2>
           <p>
-            В выборке {g.total} задач. До дедлайна закрыты с непустым
+            В выборке {g.total} задач. По выбранному правилу закрыты с непустым
             результатом {g.ok}. Доля выполнения — {pct(g.score)}. Содержание
             результата не оценивалось.
           </p>
@@ -482,8 +614,19 @@ export function Panel({
             подтверждения. Активность баллов не добавляет.
           </p>
           <p>
-            Показан один компонент из четырёх. Для оценки из десяти нужны также
-            контроль сделок, ответы клиентам и эскалация рисков.
+            В остаток дня включены и задачи на сегодня с ещё не наступившим
+            сроком. В режиме «До конца дня» закрытие и результат до полуночи во
+            Флориде считаются своевременными. Перенос на другой день требует
+            основания. После подтверждения учитываем новый срок, при отказе
+            сохраняем прежний. До решения спорная задача вне расчёта.
+          </p>
+          <p>
+            Берём долю выполненных обязательств каждого вида, умножаем на вес,
+            делим сумму на сумму весов видов с данными и умножаем на 10. Для
+            команды складываем случаи обоих PM. Оценка предварительная, особенно
+            при выборке меньше 10. Связанные со сделками задачи пока не отделены
+            от самостоятельных. Состояние задач показано на конец периода,
+            решения проверяющего — на сегодня.
           </p>
         </Drawer>
       )}
@@ -542,7 +685,7 @@ function Details({
     setBusy(true);
     setError(false);
     try {
-      onSave(await api.addNote(t.id, d.snapshot, note));
+      onSave(await api.addNote(t.id, d.snapshot, note, params(d.period)));
       setNote('');
     } catch {
       setError(true);
@@ -590,6 +733,18 @@ function Details({
       </dl>
       {!window.PM_DATA && (
         <>
+          {t.moveKey && api.decide && (
+            <>
+              <h3>Проверка переносов</h3>
+              <Review
+                key={t.decision?.seq}
+                d={d}
+                api={api}
+                task={t}
+                save={onSave}
+              />
+            </>
+          )}
           <h3>Заметки к обсуждению</h3>
           <form
             onSubmit={(e) => {
@@ -647,5 +802,254 @@ function Details({
         ))
       )}
     </Drawer>
+  );
+}
+const titles = {
+  deal: 'Контроль сделок',
+  task: 'Задачи',
+  response: 'Ответы клиентам',
+  risk: 'Эскалации',
+  move: 'Перенос',
+};
+const actions = {
+  accept: 'Подтверждено',
+  reject: 'Отклонено',
+  undo: 'Отменено',
+};
+function params(p: Pick<Period, 'since' | 'until'>) {
+  return '?since=' + p.since + '&until=' + p.until;
+}
+function Dates({
+  p,
+  change,
+  busy,
+}: {
+  p: Period;
+  change: (q: string) => void;
+  busy: boolean;
+}) {
+  const [since, setSince] = useState(p.since),
+    [until, setUntil] = useState(p.until);
+  return (
+    <form
+      className="period"
+      onSubmit={(e) => {
+        e.preventDefault();
+        change(params({ since, until }));
+      }}
+    >
+      <label>
+        С{' '}
+        <input
+          type="date"
+          required
+          min={p.min}
+          max={p.max}
+          value={since}
+          onChange={(e) => setSince(e.target.value)}
+        />
+      </label>
+      <label>
+        По{' '}
+        <input
+          type="date"
+          required
+          min={since || p.min}
+          max={p.max}
+          value={until}
+          onChange={(e) => setUntil(e.target.value)}
+        />
+      </label>
+      <button disabled={busy}>{busy ? 'Загрузка…' : 'Применить'}</button>
+      {[
+        [p.max, 'День среза'],
+        [p.week, '7 дней'],
+        [p.min, 'Весь период'],
+      ].map(([from, name]) => (
+        <button
+          className="preset"
+          disabled={busy}
+          type="button"
+          key={name}
+          onClick={() => {
+            setSince(from);
+            setUntil(p.max);
+            change(from === p.min ? '' : params({ since: from, until: p.max }));
+          }}
+        >
+          {name}
+        </button>
+      ))}
+    </form>
+  );
+}
+function Review({
+  d,
+  api,
+  pm,
+  task,
+  save,
+}: {
+  d: Snapshot;
+  api: PanelApi;
+  pm?: PM;
+  task?: Task;
+  save: (d: Snapshot) => void;
+}) {
+  const [entry, setEntry] = useState<Entry>();
+  const [error, setError] = useState(false),
+    [busy, setBusy] = useState(false);
+  const current = task?.decision ?? entry;
+  const matches = (x: Entry) =>
+    task ? x.ref === task.moveKey : pm === 'team' || pm === x.pm;
+  const [kind, setKind] = useState('deal');
+  const guide: Record<string, string> = {
+    deal: 'Проверьте результат или этап сделки. Для ожидания укажите причину, ответственного и дату следующего шага.',
+    response:
+      'Проверьте, дан ли содержательный ответ в течение 4 рабочих часов.',
+    risk: 'Проверьте, передан ли риск руководителю в течение часа.',
+    move: 'Подтвердите всю цепочку переносов, если причина и согласование до срока подтверждены. При отказе действует прежний срок.',
+  };
+  return (
+    <>
+      {!task && (
+        <>
+          <p>
+            Добавьте одно обязательство с наступившим сроком. Используйте
+            уникальный номер события. Не дублируйте уже учтённую задачу.
+          </p>
+          {d.cases.filter(matches).map((x) => (
+            <button className="case" key={x.seq} onClick={() => setEntry(x)}>
+              {titles[x.kind]} №{x.ref} · {x.pm} · {x.due} · {actions[x.action]}{' '}
+              ↗
+            </button>
+          ))}
+          {entry && (
+            <button onClick={() => setEntry(undefined)}>
+              + Новая проверка
+            </button>
+          )}
+        </>
+      )}
+      <form
+        className="verdict"
+        key={current?.seq ?? 0}
+        onSubmit={async (e) => {
+          e.preventDefault();
+          const form = e.currentTarget,
+            f = new FormData(form);
+          setBusy(true);
+          setError(false);
+          try {
+            const body = {
+              ...Object.fromEntries(f),
+              kind: task ? 'move' : (entry?.kind ?? kind),
+              ref: task?.moveKey ?? entry?.ref ?? f.get('ref'),
+              previous: current?.seq ?? 0,
+            } as Decision;
+            const next = await api.decide!(body, params(d.period));
+            save(next);
+            form.reset();
+            setEntry(undefined);
+            setKind('deal');
+          } catch {
+            setError(true);
+          } finally {
+            setBusy(false);
+          }
+        }}
+      >
+        {!task && (
+          <>
+            {entry ? (
+              <b>
+                {titles[entry.kind]} №{entry.ref}
+              </b>
+            ) : (
+              <>
+                <select
+                  aria-label="Вид обязательства"
+                  value={kind}
+                  onChange={(e) => setKind(e.target.value)}
+                >
+                  {(['deal', 'response', 'risk'] as const).map((k) => (
+                    <option key={k} value={k}>
+                      {titles[k]}
+                    </option>
+                  ))}
+                </select>
+                <input
+                  required
+                  name="ref"
+                  maxLength={100}
+                  placeholder="Номер события"
+                />
+              </>
+            )}
+            <select
+              name="pm"
+              aria-label="Ответственный"
+              defaultValue={entry?.pm ?? pm}
+              required
+            >
+              <option value="">Выберите PM</option>
+              <option>Jackie</option>
+              <option>Robert</option>
+            </select>
+            <label>
+              Дата срока{' '}
+              <input
+                type="date"
+                required
+                name="due"
+                min={d.period.since}
+                max={d.period.until}
+                defaultValue={entry?.due}
+              />
+            </label>
+          </>
+        )}
+        <small>{guide[task ? 'move' : (entry?.kind ?? kind)]}</small>
+        <select name="action" aria-label="Решение" required defaultValue="">
+          <option value="" disabled>
+            Решение
+          </option>
+          <option value="accept">
+            {task ? 'Подтвердить перенос' : 'Выполнено в срок'}
+          </option>
+          <option value="reject">
+            {task ? 'Отклонить перенос' : 'Нарушение'}
+          </option>
+          {current && current.action !== 'undo' && (
+            <option value="undo">Отменить решение</option>
+          )}
+        </select>
+        <textarea
+          required
+          name="proof"
+          maxLength={1200}
+          placeholder="Основание и источник проверки"
+        />
+        <button disabled={busy}>Сохранить решение</button>
+        {error && (
+          <p role="alert">
+            Проверьте заполнение и уникальность номера. Если решение изменилось,
+            обновите страницу.
+          </p>
+        )}
+      </form>
+      <h3>История решений</h3>
+      {d.journal.filter(matches).map((x) => (
+        <p className="note" key={x.seq}>
+          {titles[x.kind]} №{x.ref.split('/')[0]} · {x.pm} · {x.due}
+          <br />
+          <b>{actions[x.action]}</b> · {x.proof}
+          <br />
+          <small>
+            {x.author} · {x.created} UTC
+          </small>
+        </p>
+      ))}
+    </>
   );
 }

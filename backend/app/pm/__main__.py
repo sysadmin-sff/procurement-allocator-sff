@@ -4,6 +4,7 @@ import argparse
 import json
 import subprocess
 import time
+from datetime import date
 from pathlib import Path
 
 import uvicorn
@@ -13,6 +14,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, Field
 
 from .store import DB, add_note, connect, latest, save
+from .verdict import Verdict, record
 
 HERE = Path(__file__).resolve().parent
 UI = HERE.parents[2] / "frontend" / "dist-pm"
@@ -92,12 +94,22 @@ def create_app(path=DB):
         return FileResponse(UI / "pm.css", media_type="text/css")
 
     @app.get("/api/pm")
-    def snapshot():
+    def snapshot(since: date | None = None, until: date | None = None):
         with connect(path) as db:
-            return JSONResponse(latest(db), headers={"Cache-Control": "no-store"})
+            try:
+                data = latest(db, since=since, until=until)
+            except ValueError:
+                raise HTTPException(422) from None
+            return JSONResponse(data, headers={"Cache-Control": "no-store"})
 
     @app.post("/api/pm/{task}/notes")
-    def add(task: int, body: Note, request: Request):
+    def add(
+        task: int,
+        body: Note,
+        request: Request,
+        since: date | None = None,
+        until: date | None = None,
+    ):
         if (
             request.headers.get("origin") != str(request.base_url).rstrip("/")
             or request.headers.get("x-pm") != "review"
@@ -108,7 +120,25 @@ def create_app(path=DB):
         with connect(path) as db:
             if not add_note(db, task, body.note.strip()):
                 raise HTTPException(409)
-            return latest(db)
+            try:
+                return latest(db, since=since, until=until)
+            except ValueError:
+                raise HTTPException(422) from None
+
+    @app.post("/api/pm/verdict")
+    def decide(
+        body: Verdict, request: Request, since: date | None = None, until: date | None = None
+    ):
+        if (
+            request.headers.get("origin") != str(request.base_url).rstrip("/")
+            or request.headers.get("x-pm") != "review"
+        ):
+            raise HTTPException(403)
+        with connect(path) as db:
+            try:
+                return record(db, body, "Локально", since, until)
+            except ValueError:
+                raise HTTPException(422) from None
 
     return app
 

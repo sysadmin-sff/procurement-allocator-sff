@@ -1,4 +1,5 @@
-.pm-scope, .pm-scope * {
+.pm-scope,
+.pm-scope * {
   box-sizing: border-box;
 }
 .pm-scope {
@@ -324,7 +325,7 @@
 }
 .pm-scope .activity {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(3, 1fr);
   padding: 17px 0;
 }
 .pm-scope .activity > div {
@@ -643,4 +644,87 @@ body:has(.pm-scope dialog[open]) {
 }
 .pm-scope .pm-status {
   padding: 36px 0;
+}
+.pm-scope .review {
+  --s: #8666ba;
+  --p: #f2edff;
+  --t: #65449d;
+}
+.pm-scope .pending {
+  --s: #5696be;
+  --p: #e6f3fb;
+  --t: #275e85;
+}
+.pm-scope .metrics,
+.pm-scope .period,
+.pm-scope .line {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.pm-scope .period,
+.pm-scope .metrics {
+  margin-bottom: 16px;
+}
+.pm-scope .metrics {
+  padding: 18px 22px;
+  justify-content: space-between;
+}
+.pm-scope .metrics strong {
+  display: block;
+  font-size: 23px;
+  margin: 4px 0;
+}
+.pm-scope .metrics > div:first-child strong {
+  color: var(--teal);
+}
+.pm-scope .metrics button,
+.pm-scope .case {
+  font-weight: bold;
+  color: var(--teal);
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.pm-scope .case {
+  display: block;
+  margin: 12px 0;
+}
+.pm-scope .period input,
+.pm-scope .verdict :is(input, select) {
+  background: white;
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+  padding: 8px;
+  min-width: 0;
+}
+.pm-scope .period button {
+  margin: 0;
+}
+.pm-scope .period .preset {
+  background: transparent;
+  color: var(--teal) !important;
+  padding: 6px;
+}
+.pm-scope .verdict {
+  display: grid;
+  gap: 10px;
+  margin-top: 14px;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 650px) {
+  .pm-scope .metrics {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+  }
+  .pm-scope .period {
+    gap: 6px;
+    font-size: 12px;
+  }
+  .pm-scope .period input {
+    padding: 5px;
+  }
+  .pm-scope .metrics strong {
+    font-size: 18px;
+  }
 }

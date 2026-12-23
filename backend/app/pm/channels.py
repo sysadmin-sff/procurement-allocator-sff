@@ -4,14 +4,16 @@ import json
 import os
 import sys
 import time
-from collections import Counter
+from collections import Counter, defaultdict
 from datetime import datetime, timezone
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 import requests
 from google.auth.transport.requests import Request
 from google.oauth2 import service_account
 
+ET = ZoneInfo("America/New_York")
 USERS = globals().get("PILOT_USERS", {})
 SECRETS = Path(os.environ.get("PM_SECRETS_DIR", "/run/secrets"))
 
@@ -78,17 +80,33 @@ def ring(start, end, users):
                 params["messageType"] = "SMS"
             seen = set()
             counts = Counter()
+            daily = defaultdict(Counter)
             for event in pages("/" + str(line["id"]) + "/" + path, **params):
                 if event["id"] in seen:
                     continue
                 if event["direction"] not in ("Inbound", "Outbound"):
                     raise ValueError("Direction unknown")
+                when = datetime.fromisoformat(
+                    event["startTime" if channel == "call" else "creationTime"].replace(
+                        "Z", "+00:00"
+                    )
+                )
+                if not start <= when.timestamp() < end:
+                    continue
+                bucket = daily[when.astimezone(ET).date().isoformat()]
+                bucket["total"] += 1
+                bucket["incoming" if event["direction"] == "Inbound" else "outgoing"] += 1
                 seen.add(event["id"])
                 counts[event["direction"]] += 1
             yield (
                 uid,
                 channel,
-                dict(total=len(seen), incoming=counts["Inbound"], outgoing=counts["Outbound"]),
+                dict(
+                    daily=daily,
+                    total=len(seen),
+                    incoming=counts["Inbound"],
+                    outgoing=counts["Outbound"],
+                ),
             )
 
 
@@ -99,8 +117,8 @@ class GoogleOnly(Request):
         return super().__call__(url, **kwargs)
 
 
-def google(mail, channel, start, end):
-    scope = "gmail.metadata" if channel == "gmail" else "calendar.events.owned.readonly"
+def google(mail, start, end):
+    scope = "calendar.events.owned.readonly"
     creds = service_account.Credentials.from_service_account_file(
         str(SECRETS / "google-workspace.json"),
         scopes=["https://www.googleapis.com/auth/" + scope],
@@ -108,31 +126,34 @@ def google(mail, channel, start, end):
     )
     creds.refresh(GoogleOnly())
     headers = {"Authorization": "Bearer " + creds.token}
-    if channel == "gmail":
-        profile = request(
-            "https://gmail.googleapis.com/gmail/v1/users/me/profile",
-            headers,
-            {"fields": "emailAddress"},
-        )
-        if profile["emailAddress"].lower() != mail.lower():
-            raise ValueError("Profile mismatch")
-        return {"access": True}
     params = dict(
         timeMin=iso(start),
         timeMax=iso(end),
         singleEvents="true",
         showDeleted="false",
         maxResults=2500,
-        fields="nextPageToken,items(id,status)",
+        fields="nextPageToken,items(id,status,start)",
     )
     ids = set()
+    daily = defaultdict(Counter)
     while True:
         page = request(
             "https://www.googleapis.com/calendar/v3/calendars/primary/events", headers, params
         )
-        ids.update(x["id"] for x in page.get("items", []) if x["status"] != "cancelled")
+        for x in page.get("items", []):
+            if x["status"] == "cancelled" or x["id"] in ids:
+                continue
+            event = x["start"]
+            when = (
+                datetime.fromisoformat(event["dateTime"].replace("Z", "+00:00"))
+                if "dateTime" in event
+                else datetime.fromisoformat(event["date"]).replace(tzinfo=ET)
+            )
+            if start <= when.timestamp() < end:
+                ids.add(x["id"])
+                daily[when.astimezone(ET).date().isoformat()]["total"] += 1
         if not page.get("nextPageToken"):
-            return {"total": len(ids)}
+            return {"total": len(ids), "daily": daily}
         params["pageToken"] = page["nextPageToken"]
 
 
@@ -140,19 +161,21 @@ def collect(start, end, users=None):
     users = {str(k): v for k, v in (USERS if users is None else users).items()}
     if set(users) != {"10219178", "10640566"}:
         raise ValueError("Pilot only")
-    out = {uid: {} for uid in users}
+    out = {uid: {"daily": {}} for uid in users}
     try:
         for uid, k, v in ring(start, end, users):
+            out[uid]["daily"][k] = v.pop("daily")
             out[uid][k] = v
     except Exception:
         # An unavailable source is omitted, never replaced with zero.
         pass
     for uid, mail in users.items():
-        for k in ("gmail", "calendar"):
-            try:
-                out[uid][k] = google(mail, k, start, end)
-            except Exception:
-                continue
+        try:
+            v = google(mail, start, end)
+            out[uid]["daily"]["calendar"] = v.pop("daily")
+            out[uid]["calendar"] = v
+        except Exception:
+            continue
     return out
 
 

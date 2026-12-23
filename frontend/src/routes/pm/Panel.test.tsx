@@ -179,3 +179,41 @@ it('requests an inclusive date range and keeps it for notes', async () => {
     '?since=2026-12-02&until=2026-12-02',
   );
 });
+it('separates outgoing activity from totals and handles pre-breakdown snapshots', async () => {
+  const data = snapshot();
+  data.work.team = {
+    call: {
+      total: 50,
+      incoming: 14,
+      outgoing: 36,
+      external: 34,
+      internal: 2,
+      uniqueNumbers: 23,
+      connected: 36,
+      accepted: 4,
+      missed: 5,
+      voicemail: 5,
+    },
+    sms: {
+      total: 67,
+      incoming: 29,
+      outgoing: 38,
+      delivered: 37,
+      failed: 1,
+      uniqueNumbers: 12,
+    },
+  };
+  data.work.Jackie = { call: { total: 28, incoming: 7, outgoing: 21 } };
+  window.PM_DATA = data;
+  render(<Panel />);
+  const card = screen.getByText('Исходящие 36').parentElement;
+  expect(card).toHaveTextContent('Внешние 34 · Внутренние 2');
+  expect(card).toHaveTextContent('Принято 4 · Пропущено 5 · Голосовая почта 5');
+  expect(screen.getByText('Отправлено 38').parentElement).toHaveTextContent(
+    'Доставлено 37 · Ошибки 1',
+  );
+  await userEvent.click(screen.getByRole('button', { name: 'Jackie Kori' }));
+  expect(screen.getByText('Исходящие 21').parentElement).toHaveTextContent(
+    'без разбивки',
+  );
+});

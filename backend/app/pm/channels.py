@@ -32,6 +32,42 @@ def request(url, headers, params):
     raise RuntimeError("Rate limit")
 
 
+def classify(channel, event, bucket, numbers):
+    def count_number(target):
+        phone = target.get("phoneNumber")
+        if phone:
+            index = numbers.setdefault(phone, len(numbers))
+            bucket.setdefault("peers", set()).add(index)
+
+    if channel == "call":
+        if event["direction"] == "Inbound":
+            status = {"Accepted": "accepted", "Missed": "missed", "Voicemail": "voicemail"}.get(
+                event.get("result"), "otherInbound"
+            )
+        else:
+            target = event.get("to") or {}
+            if target.get("extensionNumber"):
+                status = "internal"
+            elif target.get("phoneNumber"):
+                status = "external"
+                count_number(target)
+            else:
+                status = "unknown"
+            if event.get("result") == "Call connected":
+                bucket["connected"] += 1
+    elif event["direction"] == "Outbound":
+        for target in event.get("to") or []:
+            count_number(target)
+        status = {
+            "Delivered": "delivered",
+            "DeliveryFailed": "failed",
+            "SendingFailed": "failed",
+        }.get(event.get("messageStatus"), "unconfirmed")
+    else:
+        return
+    bucket[status] += 1
+
+
 def ring(start, end, users):
     data = json.loads((SECRETS / "ringcentral.json").read_text())
     root = "https://platform.ringcentral.com/restapi/"
@@ -61,6 +97,7 @@ def ring(start, end, users):
             time.sleep(1.5)
         raise ValueError("Page limit")
 
+    numbers = {}
     lines = list(pages(""))
     for uid, mail in users.items():
         (line,) = [
@@ -96,13 +133,17 @@ def ring(start, end, users):
                 bucket = daily[when.astimezone(ET).date().isoformat()]
                 bucket["total"] += 1
                 bucket["incoming" if event["direction"] == "Inbound" else "outgoing"] += 1
+                classify(channel, event, bucket, numbers)
                 seen.add(event["id"])
                 counts[event["direction"]] += 1
+            for bucket in daily.values():
+                bucket["peers"] = sorted(bucket.get("peers", ()))
             yield (
                 uid,
                 channel,
                 dict(
                     daily=daily,
+                    detailed=True,
                     total=len(seen),
                     incoming=counts["Inbound"],
                     outgoing=counts["Outbound"],

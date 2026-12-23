@@ -54,7 +54,23 @@ type Group = Record<State, number> & {
   personal: number;
   closed: number;
 };
-type Activity = { total: number; incoming: number; outgoing: number };
+type Activity = {
+  total: number;
+  incoming: number;
+  outgoing: number;
+  uniqueNumbers?: number;
+  external?: number;
+  internal?: number;
+  unknown?: number;
+  connected?: number;
+  accepted?: number;
+  missed?: number;
+  voicemail?: number;
+  otherInbound?: number;
+  delivered?: number;
+  failed?: number;
+  unconfirmed?: number;
+};
 type Period = {
   since: string;
   until: string;
@@ -84,10 +100,7 @@ type Snapshot = {
   rows: Record<number, Task>;
   labels: Record<State, string>;
   panels: Record<Mode, Record<PM, Group>>;
-  work: Record<
-    PM,
-    Partial<Record<'call' | 'sms' | 'calendar' | 'gmail', Activity>>
-  >;
+  work: Record<PM, Partial<Record<'call' | 'sms' | 'calendar', Activity>>>;
   notes: Record<number, { note: string; created: string; author?: string }[]>;
   sync?: { attempt: string; ok: boolean };
 };
@@ -143,7 +156,6 @@ const icons = {
   call: 'M6 3h3l2 5-2 2a15 15 0 0 0 5 5l2-2 5 2v3q0 3-3 3C10 20 4 14 3 6q0-3 3-3Z',
   sms: 'M4 4h16a1 1 0 0 1 1 1v12H9l-6 4V5a1 1 0 0 1 1-1ZM7 9h10M7 13h6',
   calendar: 'M4 5h16v16H4zM4 10h16M8 3v4m8-4v4M8 14h1m4 0h1m-6 3h1',
-  gmail: 'M3 5h18v14H3zM3 6l9 7 9-7',
   arrow: 'M5 12h14m-6-6 6 6-6 6',
   close: 'M6 6l12 12M6 18 18 6',
   search: 'M17 10a7 7 0 1 1-14 0 7 7 0 0 1 14 0Zm-2 5 6 6',
@@ -474,25 +486,21 @@ export function Panel({
                 <span className="tile">
                   <Icon name={k} />
                 </span>
-                <div>
+                <div className="channel">
                   <span>
-                    {
-                      {
-                        call: 'Звонки',
-                        sms: 'SMS',
-                        calendar: 'Календарь',
-                        gmail: 'Gmail',
-                      }[k]
-                    }
+                    {{ call: 'Звонки', sms: 'SMS', calendar: 'Календарь' }[k]}
+                    {v && k !== 'calendar' && ' · всего ' + num(v.total)}
                   </span>
-                  <strong>{!v ? 'Нет данных' : num(v.total)}</strong>
-                  <small>
-                    {!v
-                      ? 'Нет разбивки за период'
-                      : k === 'calendar'
-                        ? 'События за период'
-                        : v.incoming + ' вх. · ' + v.outgoing + ' исх.'}
-                  </small>
+                  {!v ? (
+                    <strong>Нет данных</strong>
+                  ) : k === 'calendar' ? (
+                    <>
+                      <strong>{num(v.total)}</strong>
+                      <small>События за период</small>
+                    </>
+                  ) : (
+                    <Communication kind={k} v={v} />
+                  )}
                 </div>
               </div>
             );
@@ -609,8 +617,11 @@ export function Panel({
             {g.moved} задач. У {g.before} срок предшествует созданию.
           </p>
           <p>
-            В звонки входят все попытки и голосовая почта. SMS включают попытки
-            доставки. Календарь показывает события, факт встречи требует
+            Внешний вызов идёт на телефонный номер, внутренний — на добавочный.
+            Соединение может включать автоответчик. Входящие учитываем отдельно.
+            SMS считаем по сообщениям, включая неудачные отправки. Разные номера
+            считаем один раз за выбранный период по исходящим событиям каждого
+            канала. Календарь показывает события, факт встречи требует
             подтверждения. Активность баллов не добавляет.
           </p>
           <p>
@@ -1050,6 +1061,47 @@ function Review({
           </small>
         </p>
       ))}
+    </>
+  );
+}
+function Communication({ kind, v }: { kind: 'call' | 'sms'; v: Activity }) {
+  return (
+    <>
+      <strong>
+        {kind === 'call' ? 'Исходящие' : 'Отправлено'} {num(v.outgoing)}
+      </strong>
+      {v.uniqueNumbers === undefined ? (
+        <small>Входящие — {num(v.incoming)} · без разбивки</small>
+      ) : kind === 'call' ? (
+        <>
+          <small>
+            Внешние <b>{v.external}</b> · Внутренние <b>{v.internal}</b>
+            {!!v.unknown && ' · Не определено ' + v.unknown}
+          </small>
+          <small>
+            Соединений {v.connected} · Внешних номеров {v.uniqueNumbers}
+          </small>
+          <div className="inbound">
+            Входящие <b>{v.incoming}</b>
+          </div>
+          <small>
+            Принято {v.accepted} · Пропущено {v.missed} · Голосовая почта{' '}
+            {v.voicemail}
+            {!!v.otherInbound && ' · Прочие ' + v.otherInbound}
+          </small>
+        </>
+      ) : (
+        <>
+          <small>
+            Доставлено <b>{v.delivered}</b> · Ошибки <b>{v.failed}</b>
+            {!!v.unconfirmed && ' · Без подтверждения ' + v.unconfirmed}
+          </small>
+          <small>Разных номеров получателей {v.uniqueNumbers}</small>
+          <div className="inbound">
+            Получено <b>{v.incoming}</b>
+          </div>
+        </>
+      )}
     </>
   );
 }

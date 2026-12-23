@@ -203,6 +203,43 @@ def summary(rows, mode):
     )
 
 
+ACTIVITY_FIELDS = {
+    "call": (
+        "internal",
+        "external",
+        "unknown",
+        "connected",
+        "accepted",
+        "missed",
+        "voicemail",
+        "otherInbound",
+    ),
+    "sms": ("delivered", "failed", "unconfirmed"),
+}
+
+
+def activity(users, k, start, end, narrowed):
+    daily = [x.get("daily", {}).get(k) for x in users]
+    if any(v is None for v in daily):
+        if narrowed or not all(k in x for x in users):
+            return None
+        return {
+            f: sum(x[k][f] for x in users)
+            for f in users[0][k]
+            if f in ("total", "incoming", "outgoing")
+        }
+    low, high = day(start).isoformat(), day(end - 1).isoformat()
+    items = [item for v in daily for dt, item in v.items() if low <= dt <= high]
+    keys = ["total"] if k == "calendar" else ["total", "incoming", "outgoing"]
+    detailed = k in ACTIVITY_FIELDS and all(x.get(k, {}).get("detailed") for x in users)
+    if detailed:
+        keys.extend(ACTIVITY_FIELDS[k])
+    counts = {key: sum(item.get(key, 0) for item in items) for key in keys}
+    if detailed:
+        counts["uniqueNumbers"] = len({peer for item in items for peer in item.get("peers", [])})
+    return counts
+
+
 def report(start, end, tasks, channels, missing, *, narrowed=False, decisions=None, cases=()):
     def included(info, mode):
         due = info["due"]
@@ -248,20 +285,9 @@ def report(start, end, tasks, channels, missing, *, narrowed=False, decisions=No
         users = [channels.get(str(i), {}) for i, name in PEOPLE.items() if pm in ("team", name)]
         work[pm] = {}
         for k in ("call", "sms", "calendar"):
-            daily = [x.get("daily", {}).get(k) for x in users]
-            if all(v is not None for v in daily):
-                keys = ["total"] if k == "calendar" else ["total", "incoming", "outgoing"]
-                work[pm][k] = {
-                    f: sum(
-                        item.get(f, 0)
-                        for v in daily
-                        for dt, item in v.items()
-                        if day(start).isoformat() <= dt <= day(end - 1).isoformat()
-                    )
-                    for f in keys
-                }
-            elif not narrowed and all(k in x for x in users):
-                work[pm][k] = {f: sum(x[k][f] for x in users) for f in users[0][k]}
+            values = activity(users, k, start, end, narrowed)
+            if values is not None:
+                work[pm][k] = values
     return dict(
         start=stamp(start),
         end=stamp(end),

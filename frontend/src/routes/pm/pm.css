@@ -325,10 +325,24 @@
 }
 .pm-scope .activity {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: 1.45fr 1.2fr 0.75fr;
   padding: 17px 0;
 }
+.pm-scope .channel {
+  flex: 1;
+  line-height: 1.65;
+}
+.pm-scope .channel b {
+  color: #162f33;
+}
+.pm-scope .inbound {
+  font-size: 13px;
+  margin-top: 8px;
+  padding-top: 6px;
+  border-top: 1px solid var(--rule);
+}
 .pm-scope .activity > div {
+  align-items: flex-start;
   gap: 14px;
   padding: 0 24px;
 }
@@ -341,6 +355,7 @@
   display: grid;
   place-items: center;
   width: 40px;
+  flex-shrink: 0;
   height: 40px;
   border-radius: 12px;
 }
@@ -612,14 +627,16 @@ body:has(.pm-scope dialog[open]) {
     margin-left: 28px;
   }
   .pm-scope .activity {
-    grid-template-columns: 1fr 1fr;
+    grid-template-columns: 1fr;
     row-gap: 16px;
   }
   .pm-scope .activity strong {
     font-size: 18px;
   }
-  .pm-scope .activity div:nth-child(3) {
-    border: 0;
+  .pm-scope .activity > div + div {
+    border-left: 0;
+    border-top: 1px solid var(--rule);
+    padding-top: 12px;
   }
   .pm-scope .tools,
   .pm-scope .row {

@@ -66,6 +66,7 @@ export function GanttGrid({ timeline, search, selectedId, onSelect, reload }: Ga
     const source = timeline.sections.flatMap((s) => s.crews)
       .find((c) => c.bars.some((b) => b.work_id === drag.work_id));
     if (!source || !drag.version) return;
+    if (!resizeCrew && source.id === id && day === drag.start) return;
     const before = { start: drag.start, finish: drag.finish, crew: source.name };
     setChange({
       workId: drag.work_id, label: drag.label, url: drag.deal_url, version: drag.version,
@@ -91,7 +92,10 @@ export function GanttGrid({ timeline, search, selectedId, onSelect, reload }: Ga
         change={change}
         onDismiss={(refresh) => {
           setChange(undefined);
-          if (refresh) reload?.();
+          if (refresh) {
+            setNotice('Данные сделки обновлены из amoCRM');
+            reload?.();
+          }
         }}
         onSaved={() => {
           setNotice('crew_id' in change.patch ? 'Перенос подтверждён CRM' : 'Длительность сохранена в CRM');

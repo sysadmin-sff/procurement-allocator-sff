@@ -83,6 +83,24 @@ describe('GanttPage', () => {
     expect(timelineMock).toHaveBeenCalledWith({ period: 'month' });
   });
 
+  it('updates an open card when only materials change', async () => {
+    const first = monthTimeline();
+    const next = monthTimeline();
+    first.sections[0].crews[0].bars[0].version = '2026-12-14T13:00:00Z';
+    Object.assign(next.sections[0].crews[0].bars[0], {
+      version: '2026-12-14T13:00:00Z', materials_status: 'Доставлено',
+    });
+    timelineMock.mockResolvedValueOnce(first).mockResolvedValue(next);
+    workMock.mockResolvedValueOnce(workCard()).mockResolvedValue({
+      ...workCard(), materials_status: 'Доставлено',
+    });
+    renderPage();
+    await userEvent.click(await screen.findByRole('button', { name: '#4672' }));
+    expect(await screen.findByText('Заказано')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Неделя' }));
+    expect(await screen.findByText('Доставлено')).toBeInTheDocument();
+  });
+
   it('switches the scale through the URL', async () => {
     renderPage('/gantt?anchor=2026-12-01');
     await screen.findByRole('heading', { name: /Декабрь 2026/ });
@@ -147,6 +165,12 @@ describe('GanttPage', () => {
       const { container } = renderPage();
       const bar = await screen.findByRole('button', { name: '#4690 доп 1' });
       expect(bar).toHaveAttribute('draggable', 'true');
+      const original = container.querySelector('[data-drop-day="' + row.bars[1].start + '"]')!;
+      fireEvent.dragStart(bar, { dataTransfer: { setData: vi.fn() } });
+      fireEvent.drop(original);
+      fireEvent.dragEnd(bar);
+      expect(screen.queryByRole('dialog')).toBeNull();
+      expect(post).not.toHaveBeenCalled();
       const cells = container.querySelectorAll('[data-drop-day="2026-12-02"]');
       fireEvent.dragStart(bar, { dataTransfer: { setData: vi.fn() } });
       fireEvent.drop(cells[1]);
@@ -237,9 +261,10 @@ describe('GanttPage', () => {
     });
     timelineMock.mockResolvedValue(data);
     workMock.mockResolvedValue(workCard());
-    const post = vi.spyOn(http, 'post').mockRejectedValue(
-      new ApiError(502, { detail: 'amoCRM отклонила изменение (HTTP 400).' }),
-    );
+    const post = vi.spyOn(http, 'post')
+      .mockRejectedValueOnce(new ApiError(409, { detail: 'В CRM есть более свежие данные' }))
+      .mockRejectedValueOnce(new ApiError(502, { detail: 'Нет ответа CRM' }))
+      .mockResolvedValueOnce({ ok: true });
     try {
       renderPage();
       await userEvent.click(await screen.findByRole('button', { name: '#4672' }));
@@ -248,10 +273,16 @@ describe('GanttPage', () => {
       const dialog = within(screen.getByRole('dialog'));
       expect(dialog.getByText(/6 дн./)).toBeInTheDocument();
       await userEvent.click(dialog.getByText('Сохранить'));
-      expect(await dialog.findByRole('alert')).toHaveTextContent('HTTP 400');
+      expect(await dialog.findByRole('alert')).toHaveTextContent('В CRM есть более свежие данные');
       expect(dialog.getByRole('link')).toHaveAttribute('href', workCard().deal_url);
       await userEvent.click(dialog.getByText('Обновить Гант'));
-      expect(post).toHaveBeenCalledTimes(1);
+      expect(await dialog.findByRole('alert')).toHaveTextContent('Нет ответа CRM');
+      const calls = timelineMock.mock.calls.length;
+      await userEvent.click(dialog.getByText('Обновить Гант'));
+      expect(post.mock.calls.map(([url]) => url)).toEqual([
+        '/gantt/works/w-4672/move', '/gantt/works/w-4672/refresh', '/gantt/works/w-4672/refresh',
+      ]);
+      await waitFor(() => expect(timelineMock.mock.calls.length).toBeGreaterThan(calls));
       expect(screen.queryByRole('dialog')).toBeNull();
     } finally {
       post.mockRestore();

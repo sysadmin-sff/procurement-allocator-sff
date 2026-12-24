@@ -185,6 +185,22 @@ def cycle(client, settings, full):
         raise
 
 
+def recent_changes(client, settings, since, until):
+    """Overlapping updated_at windows cover missed webhooks, never infer deletions."""
+    params = [("filter[updated_at][from]", since), ("filter[updated_at][to]", until)]
+    found = {}
+    for page in client.iter_pages("/leads", "leads", params):
+        for lead in page:
+            if not since <= lead["updated_at"] <= until:
+                raise ValueError("Unexpected CRM time filter")
+            if lead["pipeline_id"] in settings.pipeline_ids and not lead.get("is_deleted"):
+                found[lead["id"]] = lead
+    if found:
+        with SessionLocal.begin() as db:
+            apply(db, found, set(found), False, settings)
+    return len(found)
+
+
 def run(stop):
     settings = GanttSettings(_env_file=None)
     client = AmoClient(
@@ -195,7 +211,9 @@ def run(stop):
     if lock is None:
         raise RuntimeError("Gantt sync already running")
     try:
-        reconcile = reference = history = 0
+        reconcile = reference = history = recent = 0
+        first_recent = True
+        last_check = int(time.time()) - 60
         while not stop.is_set():
             try:
                 if lock.invalidated:
@@ -221,6 +239,19 @@ def run(stop):
                     reconcile = time.monotonic() + 300
                     cycle(client, settings, True)
                 cycle(client, settings, False)
+                if time.monotonic() >= recent:
+                    recent = time.monotonic() + 15
+                    until = int(time.time())
+                    try:
+                        count = recent_changes(
+                            client, settings, max(last_check - 10, until - 300), until
+                        )
+                        if count or first_recent:
+                            log.info("CRM incremental read: %d Gantt leads", count)
+                        first_recent = False
+                        last_check = until
+                    except Exception as exc:
+                        log.error("CRM incremental read failed: %s", type(exc).__name__)
                 if time.monotonic() >= history:
                     history = time.monotonic() + 120
                     try:

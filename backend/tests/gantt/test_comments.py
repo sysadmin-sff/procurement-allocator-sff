@@ -64,6 +64,23 @@ def crm(api_db, monkeypatch):
     return state
 
 
+def test_refresh_reads_latest_deal_without_patch(login, crm, api_db):
+    from app.gantt.models import GanttDeal, GanttHistory
+
+    db, _ = api_db
+    path = crm.path.replace("/comments", "/refresh")
+    crm.values[769259] = "Заказано"
+    for role in ("gantt_viewer", "employee"):
+        assert login(role).post(path).status_code == 403
+    manager = login()
+    assert manager.post(path).json() == {"ok": True}
+    assert db.get(GanttDeal, 15).materials_status == "Заказано"
+    assert not crm.patches
+    assert db.query(GanttHistory).count() == 0
+    crm.account = 1
+    assert manager.post(path).status_code == 503
+
+
 def test_comments_round_trip(login, crm):
     client = login()
     assert client.get(crm.path).json() == {"permit": "A", "mount": "B", "concrete": ""}
@@ -119,6 +136,34 @@ def test_protection(login, crm, monkeypatch):
     monkeypatch.delenv("GANTT_OWNER_MOVES")
     assert client.get(crm.path).status_code == 503
     assert not crm.patches
+
+
+def test_refresh_proxy_does_not_repeat_the_move(login, monkeypatch):
+    from uuid import uuid4
+
+    from app.auth.cookies import SESSION_COOKIE
+
+    work_id = uuid4()
+    manager = login()
+    calls = []
+
+    def mock(request):
+        assert request.headers[CSRF_HEADER] == manager.headers[CSRF_HEADER]
+        assert request.headers["cookie"] == f"{SESSION_COOKIE}={manager.cookies[SESSION_COOKIE]}"
+        calls.append((request.method, request.url.path))
+        return httpx.Response(200, json={"ok": True})
+
+    monkeypatch.setenv("GANTT_OWNER_MOVES", "proxy")
+    monkeypatch.setattr(
+        comments,
+        "writer_client",
+        lambda: httpx.Client(base_url="http://writer", transport=httpx.MockTransport(mock)),
+    )
+    path = f"/works/{work_id}/refresh"
+    assert manager.post("/gantt" + path).json() == {"ok": True}
+    del manager.headers[CSRF_HEADER]
+    assert manager.post("/gantt" + path).status_code == 403
+    assert calls == [("POST", path)]
 
 
 def test_proxy_forwards_session_and_csrf(login, monkeypatch):

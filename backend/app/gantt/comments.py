@@ -25,6 +25,7 @@ router = APIRouter(dependencies=[Depends(require_gantt_view)])
 Key = Literal["permit", "mount", "concrete"]
 FIELDS: dict[Key, int] = COMMENTS
 PATH = "/works/{work_id}/comments"
+REFRESH_PATH = "/works/{work_id}/refresh"
 
 
 class Comments(BaseModel):
@@ -112,7 +113,7 @@ def _exchange(client, lead_id, body, audit=None):
     return lead, Comments(**current)
 
 
-def _handle(work_id, request, db, body=None, user=None):
+def _handle(work_id, request, db, body=None, user=None, *, refresh=False):
     mode = os.getenv("GANTT_OWNER_MOVES")
     if mode == "proxy":
         return _forward(request, work_id, body)
@@ -132,7 +133,7 @@ def _handle(work_id, request, db, body=None, user=None):
             GanttDeal.pipeline_id.in_(PIPELINE_IDS),
         )
     )
-    deal = db.scalar(query.with_for_update(of=GanttDeal) if body else query)
+    deal = db.scalar(query.with_for_update(of=GanttDeal) if body or refresh else query)
     if not deal:
         raise HTTPException(404, "Работа недоступна.")
     try:
@@ -143,9 +144,12 @@ def _handle(work_id, request, db, body=None, user=None):
             lead, comments = _exchange(client, deal.lead_id, body, audit)
     except (httpx.HTTPError, ValueError, KeyError, TypeError, AttributeError):
         raise HTTPException(
-            502, "Не удалось подтвердить данные. Проверьте комментарии в amoCRM."
+            502,
+            "Не удалось загрузить сделку из amoCRM."
+            if refresh
+            else "Не удалось подтвердить данные. Проверьте комментарии в amoCRM.",
         ) from None
-    if body:
+    if body or refresh:
         settings = db.get(GanttSettingsRow, 1)
         apply_lead(
             db,
@@ -154,9 +158,32 @@ def _handle(work_id, request, db, body=None, user=None):
             settings.no_concrete_values if settings else [],
             datetime.now(timezone.utc),
         )
-        audit.confirm()
+        if audit:
+            audit.confirm()
         db.commit()
     return comments
+
+
+@router.post(REFRESH_PATH, dependencies=[Depends(require_gantt_edit)])
+def refresh_work(work_id: UUID, request: Request, db: Session = Depends(get_db)):
+    if os.getenv("GANTT_OWNER_MOVES") == "proxy":
+        try:
+            with writer_client() as client:
+                client.cookies.set(SESSION_COOKIE, request.cookies[SESSION_COOKIE])
+                result = client.post(
+                    REFRESH_PATH.format(work_id=work_id),
+                    headers={CSRF_HEADER: request.headers[CSRF_HEADER]},
+                )
+                if result.status_code in (401, 403, 404, 409, 422, 502, 503):
+                    raise HTTPException(result.status_code, result.json()["detail"])
+                result.raise_for_status()
+                if result.json() == {"ok": True}:
+                    return {"ok": True}
+        except (httpx.HTTPError, KeyError, ValueError, TypeError):
+            pass
+        raise HTTPException(502, "Не удалось обновить сделку из amoCRM.")
+    _handle(work_id, request, db, refresh=True)
+    return {"ok": True}
 
 
 @router.get(PATH)

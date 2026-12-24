@@ -47,7 +47,20 @@ export function ChangeDialog({ change, onDismiss, onSaved }: {
   }, []);
 
   function dismiss() {
-    if (!pending) onDismiss(!!error);
+    if (!pending) onDismiss(false);
+  }
+
+  async function refresh() {
+    if (pending) return;
+    setPending(true);
+    try {
+      await http.post('/gantt/works/' + change.workId + '/refresh', {});
+      onDismiss(true);
+    } catch (e) {
+      setError(e instanceof ApiError && typeof e.detail === 'string'
+        ? e.detail : 'Не удалось загрузить сделку из amoCRM. Попробуйте ещё раз.');
+      setPending(false);
+    }
   }
 
   async function save() {
@@ -98,8 +111,11 @@ export function ChangeDialog({ change, onDismiss, onSaved }: {
         ) : <p>После подтверждения данные обновятся в amoCRM.</p>}
         <footer>
           <button type="button" ref={cancel} disabled={pending} onClick={dismiss}>
-            {error ? 'Обновить Гант' : 'Отмена'}
+            {error ? 'Закрыть' : 'Отмена'}
           </button>
+          {error && <Button type="button" variant="primary" disabled={pending} onClick={refresh}>
+            {pending ? 'Обновляем из amoCRM…' : 'Обновить Гант'}
+          </Button>}
           {!error && <Button type="button" variant="primary" disabled={pending} onClick={save}>
             {pending ? 'Сохраняем…' : moving ? 'Перенести' : 'Сохранить'}
           </Button>}

@@ -133,7 +133,9 @@ export function GanttPage() {
       {selected && (
         <WorkCard
           key={selected.work_id}
-          revision={activeBar?.version ?? timeline?.synced_at}
+          revision={activeBar
+            ? JSON.stringify([activeBar.version, activeBar.materials_status, activeBar.status])
+            : timeline?.synced_at}
           onDraft={markDraft}
           workId={selected.work_id}
           label={selected.label}

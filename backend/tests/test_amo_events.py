@@ -10,6 +10,29 @@ from app.gantt.models import GanttDeal, GanttWork
 from app.installation import crm
 
 
+def test_recent_changes_scope_and_no_deletions(monkeypatch):
+    from app.amo import refresh
+
+    cfg = GanttSettings(_env_file=None)
+    calls = []
+    monkeypatch.setattr(refresh, "apply", lambda db, *args: calls.append(args))
+    lead = dict(id=15, updated_at=100, pipeline_id=next(iter(cfg.pipeline_ids)))
+
+    class Client:
+        def iter_pages(self, path, key, params):
+            assert path == "/leads"
+            assert dict(params) == {"filter[updated_at][from]": 90, "filter[updated_at][to]": 105}
+            yield [lead, dict(lead, id=16, pipeline_id=10)]
+            yield [dict(lead, id=17, is_deleted=True)]
+
+    refresh.recent_changes(Client(), cfg, 90, 105)
+    assert calls == [({15: lead}, {15}, False, cfg)]
+    lead["updated_at"] = 80
+    with pytest.raises(ValueError):
+        refresh.recent_changes(Client(), cfg, 90, 105)
+    assert len(calls) == 1
+
+
 def test_nested_and_flat_events():
     assert lead_ids(
         {

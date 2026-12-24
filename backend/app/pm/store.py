@@ -47,6 +47,13 @@ def connect(path=DB):
             PRIMARY KEY(day,lead));
         CREATE TABLE IF NOT EXISTS pm_observer_attempt(
             id INTEGER PRIMARY KEY CHECK(id=1), at INTEGER NOT NULL, ok INTEGER NOT NULL);
+        CREATE TABLE IF NOT EXISTS pm_ai_run(
+            id INTEGER PRIMARY KEY AUTOINCREMENT, started INTEGER NOT NULL,
+            touched INTEGER NOT NULL, state TEXT NOT NULL, total INTEGER, departed TEXT);
+        CREATE TABLE IF NOT EXISTS pm_ai_item(
+            run INTEGER REFERENCES pm_ai_run(id) ON DELETE CASCADE, lead INTEGER,
+            card TEXT NOT NULL, result TEXT, status TEXT NOT NULL, previous TEXT,
+            PRIMARY KEY(run,lead));
         CREATE TABLE IF NOT EXISTS pm_sync(
             id INTEGER PRIMARY KEY CHECK (id = 1), attempt INTEGER NOT NULL,
             ok INTEGER NOT NULL);

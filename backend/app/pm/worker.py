@@ -7,6 +7,7 @@ import threading
 import time
 from pathlib import Path
 
+from .analysis_reader import serve
 from .observer import observe
 from .sync import sync_once
 
@@ -19,6 +20,7 @@ def main():
     stop = threading.Event()
     signal.signal(signal.SIGTERM, lambda *_: stop.set())
     HEARTBEAT.touch()
+    threading.Thread(target=serve, daemon=True, name="pm-reader").start()
     while not stop.is_set():
         began = time.monotonic()
         sync_once()

@@ -188,7 +188,7 @@ refs — 2–4 реальных ключа S для самых важных фа
 Каждое поле короткое, максимум 300 символов, без Markdown. Номера источников только в refs."""
 
 
-def generate(facts):
+def generate(facts, *, instructions=INSTRUCTIONS, schema=Review):
     from openai import OpenAI
 
     from app.core.config import settings
@@ -199,9 +199,9 @@ def generate(facts):
         return c.responses.parse(
             model=MODEL,
             store=False,
-            instructions=INSTRUCTIONS,
+            instructions=instructions,
             input=json.dumps(facts, ensure_ascii=False),
-            text_format=Review,
+            text_format=schema,
             max_output_tokens=2400,
             reasoning={"effort": "low"},
         ).output_parsed
@@ -216,7 +216,15 @@ def save_review(db, packet, ask=generate):
     base = db.execute("SELECT payload FROM pm_observation WHERE day=?", (PILOT,)).fetchone()
     if not base or not any(r["id"] == lead for r in json.loads(base[0])):
         raise ValueError("No snapshot")
-    result = ask(packet["facts"])
+    data = checked(packet, ask(packet["facts"]))
+    db.execute(
+        "INSERT INTO pm_ai_review VALUES (?,?,?,?)",
+        (PILOT, lead, int(time.time()), json.dumps(data, ensure_ascii=False)),
+    )
+    return True
+
+
+def checked(packet, result):
     if (
         not result
         or not 2 <= len(set(result.refs)) <= 4
@@ -230,11 +238,7 @@ def save_review(db, packet, ask=generate):
     ):
         raise ValueError("Content")
     data.update(sources=[packet["sources"][ref] for ref in dict.fromkeys(result.refs)], model=MODEL)
-    db.execute(
-        "INSERT INTO pm_ai_review VALUES (?,?,?,?)",
-        (PILOT, lead, int(time.time()), json.dumps(data, ensure_ascii=False)),
-    )
-    return True
+    return data
 
 
 def main(mode):

@@ -79,6 +79,8 @@ def test_only_owner_reads_panel(client, role):
     user["value"] = User(email="someone@screen-factory-florida.com", role=role, is_active=True)
     assert c.get("/pm").status_code == 403
     assert c.get("/pm/observer").status_code == 403
+    assert c.get("/pm/analysis").status_code == 403
+    assert c.post("/pm/analysis", json={"latest": 0}).status_code == 403
     assert (
         c.post(
             "/pm/verdict", json={"kind": "move", "action": "accept", "ref": "1", "proof": "test"}
@@ -86,6 +88,18 @@ def test_only_owner_reads_panel(client, role):
         == 403
     )
     assert c.post("/pm/tasks/1/notes", json={"snapshot": 1, "note": "x"}).status_code == 403
+
+
+def test_owner_manual_analysis(client, monkeypatch):
+    c, user = client
+    user["value"] = User(email=OWNER_EMAIL, role="admin", is_active=True)
+    calls = []
+    monkeypatch.setattr(pm_router.analysis_runs, "process", calls.append)
+    assert c.get("/pm/analysis").json() == {"runs": []}
+    assert c.post("/pm/analysis", json={"latest": 0}).status_code == 202
+    assert c.post("/pm/analysis", json={"latest": 1}).status_code == 409
+    assert calls == [1]
+    assert c.get("/pm/analysis?run=1").headers["cache-control"] == "no-store"
 
 
 def test_owner_reads_and_annotates(client):

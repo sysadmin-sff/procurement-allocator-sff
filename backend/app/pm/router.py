@@ -2,14 +2,14 @@
 
 from datetime import date
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
 from app.auth.dependencies import require_module
 from app.models import User
 
-from . import observer, store
+from . import analysis_runs, observer, store
 from .verdict import Verdict, record
 
 router = APIRouter(prefix="/pm", tags=["pm"])
@@ -45,6 +45,29 @@ def observations(on: date | None = None, _: User = Depends(require_module("pm"))
             return JSONResponse(observer.view(db, on), headers=NO_STORE)
         except LookupError:
             raise HTTPException(404, "Нет проверки за эту дату") from None
+
+
+class RunIn(BaseModel):
+    latest: int = Field(ge=0)
+
+
+@router.get("/analysis")
+def analysis(run: int | None = None, _: User = Depends(require_module("pm"))):
+    with store.connect(store.DB) as db:
+        try:
+            return JSONResponse(analysis_runs.view(db, run), headers=NO_STORE)
+        except LookupError:
+            raise HTTPException(404, "Запуск не найден") from None
+
+
+@router.post("/analysis")
+def launch(body: RunIn, background: BackgroundTasks, _: User = Depends(require_module("pm"))):
+    with store.connect(store.DB) as db:
+        run = analysis_runs.start(db, body.latest)
+    if run is None:
+        raise HTTPException(409, "Анализ уже запущен. Обновите список.")
+    background.add_task(analysis_runs.process, run)
+    return JSONResponse({"id": run}, status_code=202, headers=NO_STORE)
 
 
 @router.post("/tasks/{task}/notes")

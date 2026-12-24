@@ -8,6 +8,40 @@ import { PmPage } from './PmPage';
 afterEach(() => {
   vi.restoreAllMocks();
 });
+it('starts a portfolio review only on request and shows the previous step', async () => {
+  const run = { id: 7, at: '12:30', state: 'done', total: 1 };
+  const row = {
+    id: 1,
+    pm: 'Jackie',
+    number: '123',
+    priority: 1,
+    answer: {
+      step: 'Проверить срок',
+      sources: [],
+      difference: 'Дата согласована',
+    },
+    previous: { at: '09:00', answer: { step: 'Уточнить дату' } },
+  };
+  vi.spyOn(http, 'get').mockResolvedValue({
+    runs: [run],
+    current: run,
+    groups: { team: { total: 1, compared: 1 } },
+    cards: [row],
+    left: null,
+  });
+  const post = vi.spyOn(http, 'post').mockResolvedValue({ id: 8 });
+  render(
+    <MemoryRouter initialEntries={['/pm?tab=observer&analysis=1']}>
+      <PmPage />
+    </MemoryRouter>,
+  );
+  expect(await screen.findByText('Дата согласована')).toBeInTheDocument();
+  await userEvent.click(screen.getByText(/Предыдущий разбор/));
+  expect(screen.getByText('Уточнить дату')).toBeVisible();
+  expect(post).not.toHaveBeenCalled();
+  await userEvent.click(screen.getByText('Запустить новый анализ'));
+  expect(post).toHaveBeenCalledWith('/pm/analysis', { latest: 7 });
+});
 it('opens dated AI recommendations with source labels, using GET only', async () => {
   const ai = {
     at: '24.12.2026 06:00',

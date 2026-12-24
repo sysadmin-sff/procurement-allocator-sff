@@ -14,7 +14,7 @@ from .watch_rules import analyze
 log = logging.getLogger(__name__)
 
 
-def collect(client, today):
+def collect(client, today, packets=None):
     def read(path, params):
         for page in client.iter_pages("/" + path, path.split("/")[-1], params):
             yield from page
@@ -37,13 +37,15 @@ def collect(client, today):
     leads = active()
     ids = sorted(leads)
     tasks = defaultdict(dict)
+    history = defaultdict(list)
     entry = Counter()
     for j in range(0, len(ids), 10):
         batch = ids[j : j + 10]
         selection = [("filter[entity_id][]", i) for i in batch]
-        for t in read(
-            "tasks", [("filter[entity_type]", "leads"), ("filter[is_completed]", 0)] + selection
-        ):
+        params = [("filter[entity_type]", "leads")] + selection
+        if packets is None:
+            params.append(("filter[is_completed]", 0))
+        for t in read("tasks", params):
             if t["entity_type"] != "leads" or t["entity_id"] not in batch:
                 raise ValueError("Unexpected task")
             tasks[t["entity_id"]][t["id"]] = t
@@ -52,6 +54,8 @@ def collect(client, today):
             [("filter[entity]", "lead"), ("filter[type][]", "lead_status_changed")] + selection,
         ):
             i = e["entity_id"]
+            if packets is not None and i in batch:
+                history[i].append(e)
             if i in batch and any(
                 v.get("lead_status", {}).get("id") == leads[i]["status_id"]
                 for v in e["value_after"]
@@ -80,18 +84,22 @@ def collect(client, today):
                 moves[e["entity_id"]] += 1
     rows = []
     for i, r in leads.items():
-        notes = [
-            n
-            for n in read(f"leads/{i}/notes", [("filter[note_type][]", "common")])
-            if n.get("note_type") == "common"
-            and n.get("created_by")
-            and n["created_at"] >= start
-            and not re.search(
+        common = read(f"leads/{i}/notes", [("filter[note_type][]", "common")])
+        excerpts = [] if packets is not None else None
+        notes = []
+        for n in common:
+            if n.get("note_type") != "common" or not n.get("created_by"):
+                continue
+            if excerpts is not None:
+                if n["entity_id"] != i:
+                    raise ValueError("Unrelated note")
+                excerpts.append(n)
+            if n["created_at"] >= start and not re.search(
                 r"@|sms|e-?mail|from:|subject:|входящ|исходящ|письмо|переслан|ringcentral|пароль|password",
                 n["params"].get("text") or "",
                 re.I,
-            )
-        ]
+            ):
+                notes.append(n)
         rows.append(
             analyze(
                 r,
@@ -104,6 +112,10 @@ def collect(client, today):
                 today,
             )
         )
+        if packets is not None:
+            from .ai_review import context
+
+            packets[i] = context(rows[-1], history[i], stages, tasks[i].values(), excerpts)
     final = active()
     if set(final) != set(leads) or any(
         final[i][k] != r[k]

@@ -1,27 +1,3 @@
-.pm-tabs {
-  flex-wrap: wrap;
-  background: #f2f6f5;
-  display: flex;
-  gap: 16px;
-  padding: 12px max(3%, (100% - 1260px)/2) 0;
-  border-bottom: 1px solid #d5e4df;
-}
-.pm-tabs button {
-  font:
-    600 14px Manrope,
-    Arial,
-    sans-serif;
-  cursor: pointer;
-  padding: 10px 4px;
-  border: 0;
-  border-bottom: 3px solid transparent;
-  color: #496766;
-  background: none;
-}
-.pm-tabs button[aria-pressed='true'] {
-  border-color: #006b5c;
-  color: #006b5c;
-}
 .pm-scope .observer {
   min-height: 70vh;
 }

@@ -68,7 +68,7 @@ describe('AppLayout — Гант', () => {
     expect(screen.getByRole('link', { name: 'Проблемы' })).toBeInTheDocument();
     await screen.findByRole('link', { name: 'Гант' });
     const subnav = screen.getByRole('navigation', { name: 'Гант' });
-    expect(subnav.previousElementSibling).toHaveTextContent('›');
+    expect(subnav.previousElementSibling).toBe(screen.getByRole('banner'));
     expect(screen.getByRole('link', { name: 'График' })).toHaveAttribute('aria-current', 'page');
     expect(screen.queryByRole('navigation', { name: 'Закупки' })).not.toBeInTheDocument();
   });

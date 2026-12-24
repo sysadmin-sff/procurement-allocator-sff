@@ -110,11 +110,12 @@ describe('AppLayout', () => {
     expect(screen.queryByText(/·\s*Закупки/)).not.toBeInTheDocument();
   });
 
-  it('marks «Закупки» active and shows its subsections in the same row on any procurement page', () => {
+  it('marks «Закупки» active and keeps its subsections separate', () => {
     renderLayout(employee, '/suppliers');
     const sections = screen.getByRole('navigation', { name: 'Разделы' });
     expect(within(sections).getByRole('link', { name: 'Закупки' })).toHaveAttribute('aria-current', 'page');
     expect(screen.getByRole('navigation', { name: 'Закупки' })).toBeInTheDocument();
+    expect(within(sections).queryByRole('link',{name:'Проекты'})).not.toBeInTheDocument();
   });
 
   it.each(['/measurements', '/users'])('hides the procurement sub-nav on %s', (path) => {

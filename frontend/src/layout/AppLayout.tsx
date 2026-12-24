@@ -1,59 +1,35 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
-import { canEditGantt } from '../routes/gantt/access';
+import { navigation } from './navigation';
 import { authApi } from '../api/auth';
 import { useCurrentUser } from '../auth/AuthContext';
 import styles from './AppLayout.module.css';
 
-const PROCUREMENT_NAV_ITEMS = [
-  { to: '/projects', label: 'Проекты' },
-  { to: '/suppliers', label: 'Поставщики' },
-  { to: '/materials', label: 'Материалы' },
-  { to: '/prices', label: 'Цены' },
-  { to: '/categories', label: 'Категории' },
-  { to: '/project-templates', label: 'Шаблоны' },
-];
-
 const USER_MENU_ITEMS = [{ to: '/users', label: 'Пользователи' }];
-
-const MEASUREMENTS_PATH = '/measurements';
-const GANTT_PATH = '/gantt';
-
-function isUnder(pathname: string, prefix: string): boolean {
-  return pathname === prefix || pathname.startsWith(`${prefix}/`);
-}
-
-/* Всё, что не «Замеры», не «Гант» и не пункты меню пользователя, — раздел закупок:
-   проекты, ордера, импорты прайсов и т.д. */
-function isProcurementPath(pathname: string): boolean {
-  if (
-    isUnder(pathname, '/installation') ||
-    isUnder(pathname, MEASUREMENTS_PATH) ||
-    isUnder(pathname, GANTT_PATH)
-  )
-    return false;
-  return !USER_MENU_ITEMS.some((item) => isUnder(pathname, item.to));
-}
 
 export function AppLayout() {
   const user = useCurrentUser();
   const navigate = useNavigate();
   const { pathname, search } = useLocation();
-  const modules = user.modules ?? [];
-  const hasMeasurementsAccess = modules.includes('measurements');
-  const hasGanttAccess = modules.includes('gantt');
-  const inGantt = hasGanttAccess && isUnder(pathname, GANTT_PATH);
-  const inInstallation = isUnder(pathname, '/installation');
-  const userMenuItems = modules.includes('users') ? USER_MENU_ITEMS : [];
-  const inProcurement = modules.includes('procurement') && isProcurementPath(pathname);
-
+  const { visible, current } = navigation(user, pathname, search);
+  const userMenuItems = user.modules?.includes('users') ? USER_MENU_ITEMS : [];
+  const account = pathname === '/users';
+  const sectionName = current?.label;
+  const pageName = account ? 'Пользователи' : current?.pages.find((item) => item.active)?.label;
+  useEffect(() => {
+    const original = document.title;
+    document.title = [pageName, sectionName, 'Screen Factory Florida'].filter(Boolean).join(' · ');
+    return () => {
+      document.title = original;
+    };
+  }, [pageName, sectionName]);
   const [menuOpen, setMenuOpen] = useState(false);
   const userBlockRef = useRef<HTMLDivElement>(null);
 
   // Меню закрывается при переходе, клике вне его и по Escape.
   useEffect(() => {
     setMenuOpen(false);
-  }, [pathname]);
+  }, [pathname, search]);
 
   useEffect(() => {
     if (!menuOpen) return;
@@ -91,133 +67,61 @@ export function AppLayout() {
         </div>
         <div className={styles.divider} />
         <nav className={styles.nav} aria-label="Разделы">
-          {modules.includes('procurement') && (
+          {visible.map((section) => (
             <Link
-              to="/projects"
-              className={inProcurement ? styles.navItemActive : styles.navItem}
-              aria-current={inProcurement ? 'page' : undefined}
+              key={section.id}
+              to={section.to}
+              className={styles.navItem}
+              aria-current={section === current ? 'page' : undefined}
             >
-              Закупки
+              <svg
+                viewBox="0 0 24 24"
+                width="17"
+                height="17"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.8"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <path d={section.icon} />
+              </svg>
+              {section.label}
             </Link>
-          )}
-          {inProcurement && (
-            <>
-              <span className={styles.crumbSeparator} aria-hidden="true">
-                ›
-              </span>
-              <nav className={styles.subnav} aria-label="Закупки">
-                {PROCUREMENT_NAV_ITEMS.map((item) => (
-                  <NavLink
-                    key={item.to}
-                    to={item.to}
-                    className={({ isActive }) => (isActive ? styles.subnavItemActive : styles.subnavItem)}
-                  >
-                    {item.label}
-                  </NavLink>
-                ))}
-              </nav>
-            </>
-          )}
-          {hasMeasurementsAccess && (
-            <>
-              {inProcurement && <span className={styles.sectionDivider} aria-hidden="true" />}
-              <NavLink
-                to={MEASUREMENTS_PATH}
-                className={({ isActive }) => (isActive ? styles.navItemActive : styles.navItem)}
-              >
-                Замеры
-              </NavLink>
-            </>
-          )}
-          {hasGanttAccess && (
-            <>
-              {inProcurement && !hasMeasurementsAccess && (
-                <span className={styles.sectionDivider} aria-hidden="true" />
-              )}
-              <NavLink
-                to={GANTT_PATH}
-                className={({ isActive }) => (isActive ? styles.navItemActive : styles.navItem)}
-              >
-                Гант
-              </NavLink>
-              {inGantt && (
-                <span className={styles.crumbSeparator} aria-hidden="true">
-                  ›
-                </span>
-              )}
-              {inGantt && (
-                <nav className={styles.subnav} aria-label="Гант">
-                  {[
-                    { to: '/gantt', label: 'График' },
-                    { to: '/gantt/problems', label: 'Проблемы' },
-                    ...(canEditGantt(user.role) ? [{ to: '/gantt/crews', label: 'Бригады' }] : []),
-                    ...(user.role === 'admin' || user.role === 'superadmin'
-                      ? [{ to: '/gantt/history', label: 'История' }, { to: '/gantt/settings', label: 'Настройки' }]
-                      : []),
-                  ].map((item) => (
-                    <NavLink
-                      key={item.to}
-                      end
-                      to={item.to}
-                      className={({ isActive }) => (isActive ? styles.subnavItemActive : styles.subnavItem)}
-                    >
-                      {item.label}
-                    </NavLink>
-                  ))}
-                </nav>
-              )}
-            </>
-          )}
-          {modules.includes('installation') && (
-            <>
-              {(inGantt || inInstallation) && <span className={styles.sectionDivider} aria-hidden="true" />}
-              <NavLink
-                to="/installation"
-                className={({ isActive }) => (isActive ? styles.navItemActive : styles.navItem)}
-              >
-                Аналитика монтажа
-              </NavLink>
-              {inInstallation && (
-                <span className={styles.crumbSeparator} aria-hidden="true">
-                  ›
-                </span>
-              )}
-              {inInstallation && (
-                <nav className={styles.subnav} aria-label="Аналитика монтажа">
-                  {[
-                    ['', 'Дашборд'],
-                    ['/projects', 'Проекты'],
-                    ['/data', 'Data'],
-                  ].map(([path, label]) => (
-                    <NavLink
-                      end
-                      key={path}
-                      to={'/installation' + path + search}
-                      className={({ isActive }) => (isActive ? styles.subnavItemActive : styles.subnavItem)}
-                    >
-                      {label}
-                    </NavLink>
-                  ))}
-                </nav>
-              )}
-            </>
-          )}
-          {modules.includes('pm') && (
-            <NavLink to="/pm" className={({ isActive }) => (isActive ? styles.navItemActive : styles.navItem)}>
-              Контроль PM
-            </NavLink>
-          )}
+          ))}
         </nav>
+        <select
+          aria-label="Перейти в раздел"
+          className={styles.switcher}
+          value={current?.to ?? ''}
+          onChange={(e) => navigate(e.target.value)}
+        >
+          {!current && (
+            <option value="" disabled>
+              {account ? 'Пользователи' : 'Разделы'}
+            </option>
+          )}
+          {visible.map((s) => (
+            <option key={s.id} value={s.to}>
+              {s.label}
+            </option>
+          ))}
+        </select>{' '}
         <div className={styles.userBlock} ref={userBlockRef}>
           {userMenuItems.length > 0 ? (
             <div className={styles.userMenuAnchor}>
               <button
                 type="button"
                 className={styles.userMenuButton}
+                aria-label={user.name ?? user.email}
                 aria-haspopup="menu"
                 aria-expanded={menuOpen}
                 onClick={() => setMenuOpen((open) => !open)}
               >
+                <span className={styles.avatar} aria-hidden="true">
+                  {(user.name || user.email).slice(0, 1).toUpperCase()}
+                </span>
                 <span className={styles.userInfo}>{userInfo}</span>
                 <span className={menuOpen ? styles.chevronOpen : styles.chevron} aria-hidden="true" />
               </button>
@@ -246,6 +150,27 @@ export function AppLayout() {
           </button>
         </div>
       </header>
+      {current && (
+        <nav className={styles.subnav} aria-label={current.label}>
+          {current.pages.map((item) => (
+            <Link
+              key={item.to}
+              to={item.to}
+              className={styles.subnavItem}
+              aria-current={item.active ? 'page' : undefined}
+            >
+              {item.label}
+            </Link>
+          ))}
+        </nav>
+      )}
+      {account && userMenuItems.length > 0 && (
+        <nav className={styles.subnav} aria-label="Администрирование">
+          <Link className={styles.subnavItem} aria-current="page" to="/users">
+            Пользователи
+          </Link>
+        </nav>
+      )}
       <main className={styles.content}>
         <Outlet />
       </main>

@@ -15,11 +15,15 @@ log = logging.getLogger("app.pm.sync")
 WINDOW = 30 * 86400
 
 
-def collect(start, stop):
-    client = AmoClient(
+def crm_client():
+    return AmoClient(
         os.environ["MEASUREMENTS_AMO_BASE_URL"],
         SecretStr(os.environ["MEASUREMENTS_AMO_ACCESS_TOKEN"]),
     )
+
+
+def collect(start, stop):
+    client = crm_client()
     try:
         crm = amo_read.collect(client, start, stop)
     finally:

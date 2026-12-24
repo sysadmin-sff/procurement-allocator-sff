@@ -1,0 +1,170 @@
+.pm-tabs {
+  background: #f2f6f5;
+  display: flex;
+  gap: 16px;
+  padding: 12px max(3%, (100% - 1260px)/2) 0;
+  border-bottom: 1px solid #d5e4df;
+}
+.pm-tabs button {
+  font:
+    600 14px Manrope,
+    Arial,
+    sans-serif;
+  cursor: pointer;
+  padding: 10px 4px;
+  border: 0;
+  border-bottom: 3px solid transparent;
+  color: #496766;
+  background: none;
+}
+.pm-tabs button[aria-pressed='true'] {
+  border-color: #006b5c;
+  color: #006b5c;
+}
+.pm-scope .observer {
+  min-height: 70vh;
+}
+.observer .obs-period,
+.observer .obs-tools {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  color: #46645f;
+}
+.observer .obs-tools {
+  margin: 24px 0 12px;
+}
+.observer .obs-tools h2 {
+  margin-right: auto;
+}
+.observer :is(select, input) {
+  padding: 9px 12px;
+  max-width: 100%;
+  border: 1px solid #ccdcd9;
+  background: white;
+  border-radius: 9px;
+}
+.observer .obs-metrics {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(118px, 1fr));
+  gap: 8px;
+  margin: 16px 0;
+}
+.observer .obs-metrics button {
+  border: 1px solid #d9e5e3;
+  border-radius: 12px;
+  padding: 12px;
+  background: white;
+  text-align: left;
+  font-size: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.observer .obs-metrics button:hover {
+  border-color: var(--teal);
+}
+.observer .obs-metrics strong {
+  font-size: 25px;
+}
+.observer .obs-metrics button[aria-pressed='true'] {
+  background: var(--teal);
+  color: white;
+}
+.observer details,
+.observer .lead .context,
+.observer footer {
+  font-size: 12px;
+  color: var(--muted);
+  line-height: 1.6;
+}
+.observer summary {
+  cursor: pointer;
+  color: var(--teal);
+  font-size: 13px;
+}
+.observer [role='alert'] {
+  background: #ffedda;
+  padding: 12px;
+}
+.observer article.lead,
+.observer article.departed {
+  min-height: 0;
+  padding: 18px 22px;
+  margin: 12px 0;
+  overflow-wrap: anywhere;
+}
+.observer .lead {
+  display: grid;
+  grid-template-columns: 135px 1fr 1.25fr;
+  gap: 10px 20px;
+  border-left: 4px solid var(--tone);
+  line-height: 1.5;
+}
+.observer .level1 {
+  --tone: #ac421f;
+}
+.observer .level2 {
+  --tone: #8e630b;
+}
+.observer .level3 {
+  --tone: #067461;
+}
+.observer .lead .signal,
+.observer .lead > div:first-child small {
+  color: var(--tone);
+  font-weight: bold;
+}
+.observer .lead .context {
+  display: block;
+  margin-top: 6px;
+}
+.observer .lead h3 {
+  margin: 3px 0;
+  font-size: 16px;
+}
+.observer .lead p {
+  margin: 3px 0;
+}
+.observer article a {
+  font-size: 17px;
+  font-weight: bold;
+}
+.observer .lead b,
+.observer .lead small {
+  display: block;
+}
+.observer .lead footer,
+.observer .lead aside {
+  grid-column: 1/-1;
+}
+.observer .lead footer {
+  border-top: 1px solid var(--rule);
+  padding-top: 9px;
+}
+.observer .lead aside {
+  font-size: 13px;
+  color: #005e52;
+  background: #edf7f4;
+  border-radius: 6px;
+  padding: 6px 10px;
+}
+@media (max-width: 760px) {
+  .observer .lead {
+    grid-template-columns: 1fr;
+  }
+  .observer .lead > div:first-child {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    flex-wrap: wrap;
+  }
+  .observer .obs-tools h2,
+  .observer .obs-tools input {
+    width: 100%;
+  }
+  .observer .heading {
+    flex-wrap: wrap;
+  }
+}

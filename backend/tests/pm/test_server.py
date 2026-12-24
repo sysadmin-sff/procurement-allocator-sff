@@ -78,6 +78,7 @@ def test_only_owner_reads_panel(client, role):
     c, user = client
     user["value"] = User(email="someone@screen-factory-florida.com", role=role, is_active=True)
     assert c.get("/pm").status_code == 403
+    assert c.get("/pm/observer").status_code == 403
     assert (
         c.post(
             "/pm/verdict", json={"kind": "move", "action": "accept", "ref": "1", "proof": "test"}
@@ -91,6 +92,8 @@ def test_owner_reads_and_annotates(client):
     c, user = client
     user["value"] = User(email=OWNER_EMAIL, name="Owner", role="admin", is_active=True)
     assert c.get("/pm").status_code == 503
+    assert c.get("/pm/observer").json()["dates"] == []
+    assert c.get("/pm/observer").headers["cache-control"] == "no-store"
     with store.connect(store.DB) as db:
         store.save(db, 100, 200, data(1))
     assert c.get("/pm?since=2026-12-01").status_code == 422

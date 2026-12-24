@@ -7,6 +7,7 @@ import threading
 import time
 from pathlib import Path
 
+from .observer import observe
 from .sync import sync_once
 
 INTERVAL = int(os.environ.get("PM_SYNC_SECONDS", "900"))
@@ -21,6 +22,7 @@ def main():
     while not stop.is_set():
         began = time.monotonic()
         sync_once()
+        observe()
         HEARTBEAT.touch()
         stop.wait(max(60, INTERVAL - (time.monotonic() - began)))
 

@@ -39,6 +39,10 @@ def connect(path=DB):
             seq INTEGER PRIMARY KEY, kind TEXT NOT NULL, ref TEXT NOT NULL,
             pm TEXT NOT NULL, due TEXT NOT NULL, action TEXT NOT NULL,
             proof TEXT NOT NULL, author TEXT NOT NULL, created TEXT DEFAULT CURRENT_TIMESTAMP);
+        CREATE TABLE IF NOT EXISTS pm_observation(
+            day TEXT PRIMARY KEY, at INTEGER NOT NULL, payload TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS pm_observer_attempt(
+            id INTEGER PRIMARY KEY CHECK(id=1), at INTEGER NOT NULL, ok INTEGER NOT NULL);
         CREATE TABLE IF NOT EXISTS pm_sync(
             id INTEGER PRIMARY KEY CHECK (id = 1), attempt INTEGER NOT NULL,
             ok INTEGER NOT NULL);

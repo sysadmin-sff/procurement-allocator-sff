@@ -1,0 +1,71 @@
+import { render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { MemoryRouter } from 'react-router-dom';
+import { afterEach, expect, it, vi } from 'vitest';
+import { http } from '../../api/client';
+import { PmPage } from './PmPage';
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+const row = {
+  id: 1,
+  number: '123',
+  pm: 'Jackie',
+  pipe: 'Монтаж',
+  stage: 'Проверить документы',
+  priority: 1,
+  schedule: [],
+  flags: [],
+  topics: [],
+  evidence: [],
+  changes: ['Изменён этап'],
+  delta: 'changed',
+  action: 'Сверить документы',
+};
+const report = {
+  at: '24.12.2026 07:10',
+  dates: ['2026-12-24', '2026-12-23'],
+  previous: '23.12.2026 07:00',
+  groups: { team: { total: 1, changed: 1, left: 1 } },
+  rows: [row],
+  left: [{ ...row, id: 2, number: '987' }],
+};
+function open() {
+  render(
+    <MemoryRouter initialEntries={['/pm?tab=observer']}>
+      <PmPage />
+    </MemoryRouter>,
+  );
+}
+it('opens observer by URL, shows changes and separates departed deals', async () => {
+  const api = vi.spyOn(http, 'get').mockResolvedValue(report);
+  const user = userEvent.setup();
+  open();
+  expect(await screen.findByText('Изменён этап')).toBeInTheDocument();
+  expect(api).toHaveBeenCalledWith('/pm/observer');
+  await user.click(screen.getByText('Вышли из выборки'));
+  expect(screen.getByRole('link')).toHaveAttribute(
+    'href',
+    'https://screenfactory.amocrm.ru/leads/detail/2',
+  );
+  await user.selectOptions(
+    screen.getByLabelText('Дата проверки'),
+    '2026-12-23',
+  );
+  expect(api).toHaveBeenCalledWith('/pm/observer?on=2026-12-23');
+});
+it('does not treat the first run as new deals', async () => {
+  vi.spyOn(http, 'get').mockResolvedValue({ ...report, previous: null });
+  open();
+  expect(await screen.findByText(/За вчера нет/)).toBeInTheDocument();
+  expect(screen.queryByText('Вошли в выборку')).toBeNull();
+});
+it('can display a failed first scan', async () => {
+  vi.spyOn(http, 'get').mockResolvedValue({
+    dates: [],
+    failed: '24.12.2026 07:00',
+  });
+  open();
+  expect(await screen.findByRole('alert')).toHaveTextContent('не удалась');
+});

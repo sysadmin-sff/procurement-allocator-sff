@@ -9,7 +9,7 @@ from pydantic import BaseModel, Field
 from app.auth.dependencies import require_module
 from app.models import User
 
-from . import store
+from . import observer, store
 from .verdict import Verdict, record
 
 router = APIRouter(prefix="/pm", tags=["pm"])
@@ -36,6 +36,15 @@ def snapshot(
 ):
     with store.connect(store.DB) as db:
         return view(db, since, until)
+
+
+@router.get("/observer")
+def observations(on: date | None = None, _: User = Depends(require_module("pm"))):
+    with store.connect(store.DB) as db:
+        try:
+            return JSONResponse(observer.view(db, on), headers=NO_STORE)
+        except LookupError:
+            raise HTTPException(404, "Нет проверки за эту дату") from None
 
 
 @router.post("/tasks/{task}/notes")

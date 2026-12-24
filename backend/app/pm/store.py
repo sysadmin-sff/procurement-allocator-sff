@@ -6,6 +6,7 @@ from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 
+from .overview import overview
 from .report import interval, report, stamp
 
 HOME = Path(os.environ.get("LOCALAPPDATA", Path.home())) / "SFF-PM"
@@ -159,6 +160,9 @@ def latest(db, include_notes=True, since=None, until=None):
         for task in view["rows"].values():
             task["decision"] = None
     view.update(snapshot=end, notes={})
+    view["synced"] = stamp(end)
+    if include_notes:
+        overview(db, view, rows, moves, list(cases.values()), b)
     sync = db.execute("SELECT attempt, ok FROM pm_sync").fetchone()
     if sync:
         view["sync"] = dict(attempt=stamp(sync[0]), ok=bool(sync[1]))

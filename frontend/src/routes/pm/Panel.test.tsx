@@ -93,6 +93,45 @@ HTMLDialogElement.prototype.showModal ??= function () {
   this.open = true;
 };
 
+it('shows the dashboard, distinguishes missing data and opens the review without changing filters', async () => {
+  const data = snapshot();
+  const empty = { ok: 0, total: 0, weight: 1, score: null };
+  data.panels.day.team.kpi = {
+    score: 0,
+    coverage: 1,
+    size: 1,
+    items: {
+      task: { ok: 0, total: 1, score: 0, weight: 3, points: 0 },
+      response: empty,
+      risk: empty,
+      deal: empty,
+    },
+  };
+  data.panels.day.team.overview = {
+    count: 1,
+    attention: [{ task: 7, rank: 1 }],
+    active: null,
+    planned: null,
+    deals: null,
+    events: [],
+    trend: [],
+    rejected: [],
+    deviations: [7],
+    violations: 1,
+  };
+  const user = userEvent.setup();
+  const api = { load: vi.fn().mockResolvedValue(data), addNote: vi.fn() };
+  render(<Panel api={api} embedded />);
+  expect(await screen.findByText('0,0')).toBeVisible();
+  expect(screen.getByText('Нет среза')).toBeVisible();
+  await user.click(screen.getByText('Расчёт'));
+  expect(screen.getByText(/вклад 0 балла/)).toBeVisible();
+  await user.click(screen.getByLabelText('Закрыть'));
+  await user.click(screen.getByText('Задача №7'));
+  expect(screen.getByText('Контроль · #7')).toBeVisible();
+  expect(api.load).toHaveBeenCalledTimes(1);
+});
+
 it('uses supplied KPI values and opens a read-only task in an exported copy', async () => {
   window.PM_DATA = snapshot();
   const user = userEvent.setup();

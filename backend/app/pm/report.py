@@ -59,6 +59,16 @@ def kpi(group, cases):
         if weight
         else None
     )
+    for item in items.values():
+        item["points"] = (
+            float(
+                (Decimal(10 * item["weight"] * item["ok"]) / (weight * item["total"])).quantize(
+                    Decimal("0.01"), rounding=ROUND_HALF_UP
+                )
+            )
+            if item["total"]
+            else None
+        )
     return dict(
         score=score,
         size=sum(x["total"] for x in items.values()),

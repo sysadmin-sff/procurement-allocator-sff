@@ -4,6 +4,7 @@ import '@fontsource/manrope/cyrillic-500.css';
 import '@fontsource/manrope/latin-700.css';
 import '@fontsource/manrope/cyrillic-700.css';
 import './pm.css';
+import { Overview, type Summary } from './Overview';
 
 type Mode = 'day' | 'first' | 'last';
 type PM = 'team' | 'Jackie' | 'Robert';
@@ -33,6 +34,7 @@ type Task = {
   lastInfo: Info;
 };
 type Group = Record<State, number> & {
+  overview?: Summary;
   total: number;
   rated: number;
   kpi?: {
@@ -41,7 +43,13 @@ type Group = Record<State, number> & {
     size: number;
     items: Record<
       Category,
-      { weight: number; ok: number; total: number; score: number | null }
+      {
+        weight: number;
+        ok: number;
+        total: number;
+        score: number | null;
+        points?: number | null;
+      }
     >;
   };
   ids: number[];
@@ -90,6 +98,8 @@ type Decision = {
 };
 type Entry = Decision & { seq: number; author: string; created: string };
 type Snapshot = {
+  synced?: string;
+  observed?: string | null;
   period: Period;
   cases: Entry[];
   journal: Entry[];
@@ -214,6 +224,8 @@ export function Panel({
     }
   }
   const list = useRef<HTMLElement>(null);
+  const activity = useRef<HTMLElement>(null);
+  const breakdown = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!window.PM_DATA)
       api
@@ -291,42 +303,86 @@ export function Panel({
         </header>
       )}
       <div className="pm-main bound">
-        <div className="heading">
-          <div>
-            <h1>Контроль работы PM</h1>
-            <div className="dates">
-              {d.start} — {d.end} · Флорида
-              {d.sync && !d.sync.ok && (
-                <span role="alert">
-                  {' '}
-                  · последняя синхронизация {d.sync.attempt} не удалась, показан
-                  прежний срез
-                </span>
-              )}
-            </div>
-          </div>
-          <div className="switch">
-            {people.map((p) => (
-              <button
-                key={p}
-                aria-pressed={pm === p}
-                onClick={() => {
-                  setPM(p);
-                  reset();
-                }}
-              >
-                {names[p]}
-              </button>
-            ))}
-          </div>
-        </div>
-        {!window.PM_DATA && (
-          <Dates
+        {d.panels.day[pm].overview ? (
+          <Overview
+            Drawer={Drawer}
             key={params(d.period)}
-            p={d.period}
-            change={change}
-            busy={loading}
+            d={d}
+            pm={pm}
+            setPM={(p) => {
+              setPM(p);
+              reset();
+            }}
+            select={setSelected}
+            review={
+              !window.PM_DATA && api.decide
+                ? () => setChecking(true)
+                : undefined
+            }
+            tasks={() => {
+              setMode('day');
+              reset();
+              breakdown.current?.scrollIntoView({ behavior: 'smooth' });
+            }}
+            channels={() =>
+              activity.current?.scrollIntoView({ behavior: 'smooth' })
+            }
+            dates={
+              !window.PM_DATA
+                ? (close) => (
+                    <Dates
+                      p={d.period}
+                      change={(q) => {
+                        close();
+                        void change(q);
+                      }}
+                      busy={loading}
+                    />
+                  )
+                : undefined
+            }
+            loading={loading}
           />
+        ) : (
+          <>
+            <div className="heading">
+              <div>
+                <h1>Контроль работы PM</h1>
+                <div className="dates">
+                  {d.start} — {d.end} · Флорида
+                  {d.sync && !d.sync.ok && (
+                    <span role="alert">
+                      {' '}
+                      · последняя синхронизация {d.sync.attempt} не удалась,
+                      показан прежний срез
+                    </span>
+                  )}
+                </div>
+              </div>
+              <div className="switch">
+                {people.map((p) => (
+                  <button
+                    key={p}
+                    aria-pressed={pm === p}
+                    onClick={() => {
+                      setPM(p);
+                      reset();
+                    }}
+                  >
+                    {names[p]}
+                  </button>
+                ))}
+              </div>
+            </div>
+            {!window.PM_DATA && (
+              <Dates
+                key={params(d.period)}
+                p={d.period}
+                change={change}
+                busy={loading}
+              />
+            )}
+          </>
         )}
         {failed && (
           <p role="alert">
@@ -334,7 +390,7 @@ export function Panel({
             доступные даты.
           </p>
         )}
-        {mode === 'day' && g.kpi && (
+        {!d.panels.day[pm].overview && mode === 'day' && g.kpi && (
           <section className="metrics panel">
             <div>
               <small>Предварительный KPI</small>
@@ -375,7 +431,7 @@ export function Panel({
             )}
           </section>
         )}
-        <div className="top">
+        <div className="top" ref={breakdown}>
           <section className="score panel">
             <div className="line">
               <h2>
@@ -478,7 +534,7 @@ export function Panel({
           </span>
           <button onClick={() => setInfo(true)}>Методика</button>
         </div>
-        <section className="activity panel">
+        <section ref={activity} className="activity panel">
           {(['call', 'sms', 'calendar'] as const).map((k) => {
             const v = a[k];
             return (
@@ -841,6 +897,11 @@ function Dates({
 }) {
   const [since, setSince] = useState(p.since),
     [until, setUntil] = useState(p.until);
+  const previous = new Date(Date.parse(p.max) - 86400000)
+    .toISOString()
+    .slice(0, 10);
+  const month = p.max.slice(0, 7) + '-01';
+  const year = p.max.slice(0, 4) + '-01-01';
   return (
     <form
       className="period"
@@ -873,10 +934,13 @@ function Dates({
       </label>
       <button disabled={busy}>{busy ? 'Загрузка…' : 'Применить'}</button>
       {[
-        [p.max, 'День среза'],
+        [p.max, 'День среза', p.max],
+        ...(p.min < p.max ? [[previous, 'Вчера', previous]] : []),
         [p.week, '7 дней'],
+        ...(p.min <= month ? [[month, 'Этот месяц']] : []),
+        ...(p.min <= year ? [[year, 'Этот год']] : []),
         [p.min, 'Весь период'],
-      ].map(([from, name]) => (
+      ].map(([from, name, to = p.max]) => (
         <button
           className="preset"
           disabled={busy}
@@ -884,8 +948,12 @@ function Dates({
           key={name}
           onClick={() => {
             setSince(from);
-            setUntil(p.max);
-            change(from === p.min ? '' : params({ since: from, until: p.max }));
+            setUntil(to);
+            change(
+              from === p.min && to === p.max
+                ? ''
+                : params({ since: from, until: to }),
+            );
           }}
         >
           {name}
@@ -1000,7 +1068,7 @@ function Review({
             <select
               name="pm"
               aria-label="Ответственный"
-              defaultValue={entry?.pm ?? pm}
+              defaultValue={entry?.pm ?? (pm === 'team' ? '' : pm)}
               required
             >
               <option value="">Выберите PM</option>

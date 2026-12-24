@@ -20,7 +20,11 @@ export function PmPage() {
           Наблюдатель
         </button>
       </nav>
-      {observing ? <Observer /> : <Panel api={pmApi} embedded />}
+      {observing ? (
+        <Observer pilot={query.get('pilot') === '1'} />
+      ) : (
+        <Panel api={pmApi} embedded />
+      )}
     </>
   );
 }

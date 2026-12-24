@@ -8,6 +8,34 @@ import { PmPage } from './PmPage';
 afterEach(() => {
   vi.restoreAllMocks();
 });
+it('opens dated AI recommendations with source labels, using GET only', async () => {
+  const ai = {
+    at: '24.12.2026 06:00',
+    model: 'test',
+    evidence: 'Есть замечания',
+    uncertainty: 'Нет даты',
+    step: 'Сверить дату подачи',
+    check: 'Нужна квитанция',
+    sources: ['Заметка · 23.12'],
+  };
+  const api = vi.spyOn(http, 'get').mockResolvedValue({
+    ...report,
+    groups: { team: { total: 2, ai: 1 } },
+    rows: [
+      { ...row, ai },
+      { ...row, id: 3, number: '333' },
+    ],
+  });
+  render(
+    <MemoryRouter initialEntries={['/pm?tab=observer&pilot=1']}>
+      <PmPage />
+    </MemoryRouter>,
+  );
+  expect(await screen.findByText(ai.step)).toBeInTheDocument();
+  expect(screen.getAllByRole('link')).toHaveLength(1);
+  expect(screen.getByText(ai.sources[0])).toBeInTheDocument();
+  expect(api).toHaveBeenCalledWith('/pm/observer?on=2026-12-24');
+});
 const row = {
   id: 1,
   number: '123',

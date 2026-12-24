@@ -3,6 +3,7 @@ import { http } from '../../api/client';
 
 const metrics = {
   total: 'Все сделки',
+  ai: 'ИИ-разбор',
   urgent: 'Сначала',
   review: 'Разобрать',
   planned: 'По плану',
@@ -16,6 +17,15 @@ type Filter = keyof typeof metrics;
 type PM = 'team' | 'Jackie' | 'Robert';
 type Deal = { id: number; number: string; pm: PM; stage: string };
 type Row = Deal & {
+  ai?: {
+    evidence: string;
+    uncertainty: string;
+    step: string;
+    check: string;
+    sources: string[];
+    at: string;
+    model: string;
+  };
   pipe: string;
   entry: string | null;
   priority: 1 | 2 | 3;
@@ -58,6 +68,7 @@ const levels = ['', 'Сначала', 'Разобрать', 'По плану'];
 const matches = (r: Row, k: Filter) =>
   ({
     total: true,
+    ai: !!r.ai,
     urgent: r.priority === 1,
     review: r.priority === 2,
     planned: r.priority === 3,
@@ -67,11 +78,11 @@ const matches = (r: Row, k: Filter) =>
     changed: r.delta === 'changed',
     left: false,
   })[k];
-export function Observer() {
+export function Observer({ pilot = false }: { pilot?: boolean }) {
   const [data, setData] = useState<Snapshot>();
-  const [on, setOn] = useState('');
+  const [on, setOn] = useState(pilot ? '2026-12-24' : '');
   const [pm, setPM] = useState<PM>('team');
-  const [filter, choose] = useState<Filter>('total');
+  const [filter, choose] = useState<Filter>(pilot ? 'ai' : 'total');
   const [q, search] = useState('');
   const [pipe, pipeline] = useState('');
   const [failed, error] = useState(false);
@@ -130,6 +141,10 @@ export function Observer() {
         r.evidence,
         r.flags,
         r.action,
+        r.ai?.step,
+        r.ai?.evidence,
+        r.ai?.uncertainty,
+        r.ai?.check,
         r.schedule,
         r.materials,
       ]),
@@ -211,6 +226,9 @@ export function Observer() {
             <div className="obs-metrics">
               {(Object.keys(metrics) as Filter[])
                 .filter(
+                  (k) => k !== 'ai' || !!d.groups.team.ai || selected === 'ai',
+                )
+                .filter(
                   (k) => comparison || !['changed', 'new', 'left'].includes(k),
                 )
                 .map((k) => (
@@ -226,6 +244,13 @@ export function Observer() {
             </div>
             <details>
               <summary>Что проверено и как читать сигналы</summary>
+              <p>
+                ИИ-разбор — разовая проверка десяти сделок 24 декабря. Модель
+                видит сокращённые фрагменты задач, результатов и обычных
+                заметок, историю этапов и график. Сверяйте вывод с карточкой
+                CRM. Рекомендации не влияют на KPI и не исполняются
+                автоматически.
+              </p>
               <p>
                 Все активные сделки с Jackie или Robert в поле ответственного.
                 Проверяем открытые задачи, привязанные к сделке, историю этапов,
@@ -298,8 +323,12 @@ export function Observer() {
                       {r.materials && <p>Материалы · {r.materials}</p>}
                     </div>
                     <div>
-                      <small>Предлагаемый шаг</small>
-                      <p>{r.action}</p>
+                      <small>
+                        {r.ai
+                          ? 'Следующий шаг по версии ИИ'
+                          : 'Предлагаемый шаг'}
+                      </small>
+                      <p>{r.ai?.step ?? r.action}</p>
                       {!!r.topics.length && (
                         <p className="context">
                           Задачи · {r.topics.join(', ')}
@@ -311,6 +340,37 @@ export function Observer() {
                         </p>
                       ))}
                     </div>
+                    {r.ai && (
+                      <section className="ai-review">
+                        <header>
+                          <b>ИИ-разбор</b> · {r.ai.at} ET · {r.ai.model} ·
+                          Разовая оценка
+                        </header>
+                        <div>
+                          <strong>На чём основан вывод</strong>
+                          <p>{r.ai.evidence}</p>
+                        </div>
+                        <div>
+                          <strong>Что уточнить</strong>
+                          <p>{r.ai.uncertainty}</p>
+                        </div>
+                        <div>
+                          <strong>Как проверить результат</strong>
+                          <p>{r.ai.check}</p>
+                        </div>
+                        <details>
+                          <summary>
+                            Источники в CRM и исходная рекомендация
+                          </summary>
+                          <ul>
+                            {r.ai.sources.map((x) => (
+                              <li key={x}>{x}</li>
+                            ))}
+                          </ul>
+                          <p>{r.action}</p>
+                        </details>
+                      </section>
+                    )}
                     <footer>
                       Открыто {r.opened} · С прошедшей датой {r.old} · Первый
                       срок {dates(r.earliest)} · Следующий срок {dates(r.next)}{' '}

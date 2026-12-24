@@ -150,7 +150,35 @@
   border-radius: 6px;
   padding: 6px 10px;
 }
+.observer .lead .ai-review {
+  grid-column: 1/-1;
+  display: grid;
+  gap: 12px 20px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  background: #f2f7fb;
+  padding: 16px;
+  border-radius: 10px;
+  font-size: 14px;
+}
+.observer .ai-review header,
+.observer .ai-review details {
+  grid-column: 1/-1;
+  color: #365b77;
+  font-size: 13px;
+  background: transparent;
+  border: none;
+}
+.observer .ai-review header b {
+  display: inline;
+  color: #234f73;
+}
+.observer .ai-review strong {
+  color: #234f73;
+}
 @media (max-width: 760px) {
+  .observer .lead .ai-review {
+    grid-template-columns: 1fr;
+  }
   .observer .lead {
     grid-template-columns: 1fr;
   }

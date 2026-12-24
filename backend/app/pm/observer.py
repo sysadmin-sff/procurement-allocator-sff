@@ -231,12 +231,22 @@ def view(db, on=None):
     prev = get(yesterday)
     rows = json.loads(current[1])
     left = compare(rows, json.loads(prev[1]) if prev else None)
+    reviews = {
+        i: dict(json.loads(raw), at=stamp(at))
+        for i, at, raw in db.execute(
+            "SELECT lead,at,payload FROM pm_ai_review WHERE day=?", (selected.isoformat(),)
+        )
+    }
+    for row in rows:
+        if row["id"] in reviews:
+            row["ai"] = reviews[row["id"]]
     rows.sort(key=lambda r: (r["priority"], not r["onlyOld"], -r["repeats"], r["number"]))
     groups = {}
     for name in ("team", *PEOPLE.values()):
         group = [r for r in rows if name in ("team", r["pm"])]
         groups[name] = dict(
             total=len(group),
+            ai=sum("ai" in r for r in group),
             urgent=sum(r["priority"] == 1 for r in group),
             review=sum(r["priority"] == 2 for r in group),
             planned=sum(r["priority"] == 3 for r in group),

@@ -41,6 +41,10 @@ def connect(path=DB):
             proof TEXT NOT NULL, author TEXT NOT NULL, created TEXT DEFAULT CURRENT_TIMESTAMP);
         CREATE TABLE IF NOT EXISTS pm_observation(
             day TEXT PRIMARY KEY, at INTEGER NOT NULL, payload TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS pm_ai_review(
+            day TEXT REFERENCES pm_observation(day) ON DELETE CASCADE,
+            lead INTEGER NOT NULL, at INTEGER NOT NULL, payload TEXT NOT NULL,
+            PRIMARY KEY(day,lead));
         CREATE TABLE IF NOT EXISTS pm_observer_attempt(
             id INTEGER PRIMARY KEY CHECK(id=1), at INTEGER NOT NULL, ok INTEGER NOT NULL);
         CREATE TABLE IF NOT EXISTS pm_sync(

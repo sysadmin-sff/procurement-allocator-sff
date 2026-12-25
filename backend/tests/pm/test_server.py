@@ -73,8 +73,8 @@ def client(tmp_path, monkeypatch):
         yield c, user
 
 
-@pytest.mark.parametrize("role", ["admin", "project_manager", "employee", "accountant"])
-def test_only_owner_reads_panel(client, role):
+@pytest.mark.parametrize("role", ["project_manager", "employee", "accountant", "gantt_viewer"])
+def test_other_roles_cannot_open_panel(client, role):
     c, user = client
     user["value"] = User(email="someone@screen-factory-florida.com", role=role, is_active=True)
     assert c.get("/pm").status_code == 403
@@ -88,6 +88,33 @@ def test_only_owner_reads_panel(client, role):
         == 403
     )
     assert c.post("/pm/tasks/1/notes", json={"snapshot": 1, "note": "x"}).status_code == 403
+
+
+def test_admin_uses_panel_but_not_observer_or_analysis(client, monkeypatch):
+    c, user = client
+    user["value"] = User(email="a@example.com", name="Admin", role="admin", is_active=True)
+    calls = []
+    monkeypatch.setattr(pm_router.analysis_runs, "process", calls.append)
+    with store.connect(store.DB) as db:
+        store.save(db, 100, 200, data(1))
+    assert c.get("/pm").status_code == 200
+    r = c.post("/pm/tasks/1/notes", json={"snapshot": 200, "note": "Ask"})
+    assert r.json()["notes"]["1"][0]["author"] == "Admin"
+    verdict = {
+        "kind": "deal",
+        "pm": "Jackie",
+        "due": "1969-12-31",
+        "ref": "example",
+        "proof": "CRM",
+        "action": "accept",
+    }
+    assert c.post("/pm/verdict", json=verdict).status_code == 200
+    assert c.get("/pm/observer").status_code == 403
+    assert c.get("/pm/analysis").status_code == 403
+    assert c.post("/pm/analysis", json={"latest": 0}).status_code == 403
+    assert calls == []
+    user["value"] = User(email="a@example.com", role="admin", is_active=False)
+    assert c.get("/pm").status_code == 403
 
 
 def test_owner_manual_analysis(client, monkeypatch):

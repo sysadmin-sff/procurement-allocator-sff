@@ -1,4 +1,4 @@
-"""«Контроль PM» inside the main app (ADR-0091). Owner-only via require_module("pm")."""
+"""«Контроль PM» inside the main app (ADR-0091). Access by role: ADR-0107."""
 
 from datetime import date
 
@@ -14,6 +14,12 @@ from .verdict import Verdict, record
 
 router = APIRouter(prefix="/pm", tags=["pm"])
 NO_STORE = {"Cache-Control": "no-store"}
+
+
+def require_owner(user: User = Depends(require_module("pm"))) -> User:
+    if user.effective_role != "superadmin":
+        raise HTTPException(403, "Insufficient permissions")
+    return user
 
 
 class NoteIn(BaseModel):
@@ -39,7 +45,7 @@ def snapshot(
 
 
 @router.get("/observer")
-def observations(on: date | None = None, _: User = Depends(require_module("pm"))):
+def observations(on: date | None = None, _: User = Depends(require_owner)):
     with store.connect(store.DB) as db:
         try:
             return JSONResponse(observer.view(db, on), headers=NO_STORE)
@@ -52,7 +58,7 @@ class RunIn(BaseModel):
 
 
 @router.get("/analysis")
-def analysis(run: int | None = None, _: User = Depends(require_module("pm"))):
+def analysis(run: int | None = None, _: User = Depends(require_owner)):
     with store.connect(store.DB) as db:
         try:
             return JSONResponse(analysis_runs.view(db, run), headers=NO_STORE)
@@ -61,7 +67,7 @@ def analysis(run: int | None = None, _: User = Depends(require_module("pm"))):
 
 
 @router.post("/analysis")
-def launch(body: RunIn, background: BackgroundTasks, _: User = Depends(require_module("pm"))):
+def launch(body: RunIn, background: BackgroundTasks, _: User = Depends(require_owner)):
     with store.connect(store.DB) as db:
         run = analysis_runs.start(db, body.latest)
     if run is None:

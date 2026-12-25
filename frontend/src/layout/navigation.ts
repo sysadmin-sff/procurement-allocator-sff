@@ -69,8 +69,12 @@ export function navigation(user: CurrentUser, pathname: string, search: string) 
       icon: 'M9 5H5v16h14V5h-4 M9 3h6v4H9z M8 14l3 3 5-6',
       pages: [
         page('/pm', 'Показатели PM', path === '/pm' && !observing),
-        page('/pm?tab=observer', 'Наблюдатель', path === '/pm' && observing && !analyzing),
-        page('/pm?tab=observer&analysis=1', 'ИИ-анализ', path === '/pm' && analyzing),
+        ...(user.role === 'superadmin'
+          ? [
+              page('/pm?tab=observer', 'Наблюдатель', path === '/pm' && observing && !analyzing),
+              page('/pm?tab=observer&analysis=1', 'ИИ-анализ', path === '/pm' && analyzing),
+            ]
+          : []),
       ],
     },
   ];

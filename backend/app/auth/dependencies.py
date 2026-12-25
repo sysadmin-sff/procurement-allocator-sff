@@ -63,8 +63,8 @@ MODULE_ROLES = {
     "measurements": {"admin", "accountant"},
     "installation": {"admin", "accountant"},
     "gantt": {"admin", "project_manager", "employee", "gantt_viewer"},
-    # ADR-0091: no assignable role; only the superadmin owner passes can_access.
-    "pm": set(),
+    # ADR-0107: admin gets the panel; observer and AI analysis stay owner-only in pm/router.py.
+    "pm": {"admin"},
 }
 
 

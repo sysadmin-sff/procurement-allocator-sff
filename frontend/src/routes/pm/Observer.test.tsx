@@ -3,7 +3,21 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, expect, it, vi } from 'vitest';
 import { http } from '../../api/client';
+import { AuthContext } from '../../auth/AuthContext';
+import type { UserRole } from '../../api/types';
 import { PmPage } from './PmPage';
+
+function show(path: string, role: UserRole = 'superadmin') {
+  render(
+    <MemoryRouter initialEntries={[path]}>
+      <AuthContext.Provider
+        value={{ id: '1', name: 'User', email: 'user@example.com', role, modules: ['pm'] }}
+      >
+        <PmPage />
+      </AuthContext.Provider>
+    </MemoryRouter>,
+  );
+}
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -30,11 +44,7 @@ it('starts a portfolio review only on request and shows the previous step', asyn
     left: null,
   });
   const post = vi.spyOn(http, 'post').mockResolvedValue({ id: 8 });
-  render(
-    <MemoryRouter initialEntries={['/pm?tab=observer&analysis=1']}>
-      <PmPage />
-    </MemoryRouter>,
-  );
+  show('/pm?tab=observer&analysis=1');
   expect(await screen.findByText('Дата согласована')).toBeInTheDocument();
   await userEvent.click(screen.getByText(/Предыдущий разбор/));
   expect(screen.getByText('Уточнить дату')).toBeVisible();
@@ -60,11 +70,7 @@ it('opens dated AI recommendations with source labels, using GET only', async ()
       { ...row, id: 3, number: '333' },
     ],
   });
-  render(
-    <MemoryRouter initialEntries={['/pm?tab=observer&pilot=1']}>
-      <PmPage />
-    </MemoryRouter>,
-  );
+  show('/pm?tab=observer&pilot=1');
   expect(await screen.findByText(ai.step)).toBeInTheDocument();
   expect(screen.getAllByRole('link')).toHaveLength(1);
   expect(screen.getByText(ai.sources[0])).toBeInTheDocument();
@@ -94,11 +100,7 @@ const report = {
   left: [{ ...row, id: 2, number: '987' }],
 };
 function open() {
-  render(
-    <MemoryRouter initialEntries={['/pm?tab=observer']}>
-      <PmPage />
-    </MemoryRouter>,
-  );
+  show('/pm?tab=observer');
 }
 it('opens observer by URL, shows changes and separates departed deals', async () => {
   const api = vi.spyOn(http, 'get').mockResolvedValue(report);
@@ -131,3 +133,12 @@ it('can display a failed first scan', async () => {
   open();
   expect(await screen.findByRole('alert')).toHaveTextContent('не удалась');
 });
+it.each(['/pm?tab=observer', '/pm?tab=observer&analysis=1'])(
+  'returns admin from %s to PM indicators',
+  async (path) => {
+    const api = vi.spyOn(http, 'get').mockRejectedValue(new Error('offline'));
+    show(path, 'admin');
+    await vi.waitFor(() => expect(api).toHaveBeenCalled());
+    for (const [url] of api.mock.calls) expect(url).not.toMatch(/observer|analysis/);
+  },
+);

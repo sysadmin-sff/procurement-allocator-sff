@@ -4,8 +4,9 @@ import userEvent from '@testing-library/user-event';
 import { expect, it } from 'vitest';
 import { AppLayout } from './AppLayout';
 import { AuthContext } from '../auth/AuthContext';
+import type { UserRole } from '../api/types';
 
-function open(path: string) {
+function open(path: string, role: UserRole = 'superadmin') {
   render(
     <MemoryRouter initialEntries={[path]}>
       <AuthContext.Provider
@@ -13,7 +14,7 @@ function open(path: string) {
           id: '1',
           name: 'Owner',
           email: 'owner@example.com',
-          role: 'superadmin',
+          role,
           modules: ['procurement', 'gantt', 'installation', 'pm', 'users', 'measurements'],
         }}
       >
@@ -41,6 +42,11 @@ it.each([
   expect(secondary.getByRole('link', { current: 'page' })).toHaveTextContent(page);
   if (section !== 'Закупки')
     expect(screen.queryByRole('link', { name: 'Поставщики' })).not.toBeInTheDocument();
+});
+it('shows admin only the PM indicators page', () => {
+  open('/pm', 'admin');
+  const pages = within(screen.getByRole('navigation', { name: 'Контроль PM' }));
+  expect(pages.getAllByRole('link').map((link) => link.textContent)).toEqual(['Показатели PM']);
 });
 it('preserves analytics filters within the section and clears them on module change', async () => {
   open('/installation?from=2026-12-10');

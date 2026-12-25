@@ -10,7 +10,7 @@ from app.models.user import OWNER_EMAIL
 @pytest.mark.parametrize(
     "role,expected",
     [
-        ("admin", set(MODULE_ROLES) - {"pm"}),
+        ("admin", set(MODULE_ROLES)),
         ("employee", {"procurement", "gantt"}),
         ("gantt_viewer", {"gantt"}),
         ("project_manager", {"gantt"}),
@@ -93,6 +93,7 @@ def test_admin_sees_installation_before_accountant(
         "users",
         "measurements",
         "installation",
+        "pm",
     ]
     monkeypatch.setenv("INSTALLATION_PUBLISHED", "1")
     assert client.get("/auth/me").json()["modules"] == ["measurements", "installation"]

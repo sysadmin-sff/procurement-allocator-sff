@@ -10,8 +10,9 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import date, datetime, timezone
 
-from app.gantt.config import ZONE, GanttFieldIds
+from app.gantt.config import SHIFT_KINDS, ZONE, GanttFieldIds, shift_blocks
 
+SHIFT_STATUS = "Работы по переносу"
 DOP_STATUS = "Доп работы"
 FLAG_INCOMPLETE = "incomplete"
 FLAG_INVALID_DAYS = "invalid_days"
@@ -52,6 +53,7 @@ def parse_days(value) -> int | None:
 @dataclass(frozen=True)
 class DealSnapshot:
     lead_id: int
+    responsible_user_id: int | None
     name: str | None
     deal_number: str | None
     pipeline_id: int | None
@@ -172,6 +174,7 @@ def extract_deal(lead: dict, fields: GanttFieldIds) -> DealSnapshot:
     name = lead.get("name")
     return DealSnapshot(
         lead_id=int(lead["id"]),
+        responsible_user_id=lead.get("responsible_user_id") or None,
         name=decode_html(name) if name else None,
         deal_number=values.text(fields.deal_number),
         pipeline_id=lead.get("pipeline_id"),
@@ -247,5 +250,24 @@ def build_works(lead: dict, fields: GanttFieldIds, no_concrete: Iterable[str]) -
                 DOP_STATUS,
             )
         )
+
+    for kind, main in SHIFT_KINDS.items():
+        crew_field = fields.crew if main == "mount" else fields.concrete_partner
+        crew = values.select(crew_field)
+        if main == "concrete" and norm_text(crew[0]) in skip:
+            continue
+        for seq, block in enumerate(shift_blocks(fields, kind), 1):
+            out.append(
+                _work(
+                    kind,
+                    seq,
+                    crew_field,
+                    crew,
+                    values.day(block.date),
+                    values.raw(block.days),
+                    values.text(block.comment),
+                    SHIFT_STATUS,
+                )
+            )
 
     return [work for work in out if work is not None]

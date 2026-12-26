@@ -79,7 +79,7 @@ def history(
         obj = db.get(GanttWork, work_id)
         if not obj or obj.lead_id != lead_id:
             raise HTTPException(404, "Работа не найдена")
-        work = WORKS[obj.kind + (str(obj.seq) if obj.kind == "dop_mount" else "")]
+        work = WORKS[obj.kind + (str(obj.seq) if obj.seq else "")]
     end = end or datetime.now(ZONE).date()
     if end.year < 2000 or end == date.max:
         raise HTTPException(422, "Проверьте дату")

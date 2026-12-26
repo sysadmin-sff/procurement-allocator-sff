@@ -14,6 +14,7 @@ vi.mock('../../api/gantt', async (importOriginal) => ({
   ganttApi: {
     access: vi.fn(),
     timeline: vi.fn(),
+    setDayOff: vi.fn(),
     work: vi.fn(),
     comments: vi.fn(),
     saveComments: vi.fn(),
@@ -66,6 +67,7 @@ describe('GanttPage', () => {
   afterAll(() => { Object.assign(proto, { showModal, close }); });
   beforeEach(() => {
     timelineMock.mockReset();
+    vi.mocked(ganttApi.setDayOff).mockReset();
     workMock.mockReset();
     vi.mocked(ganttApi.comments).mockResolvedValue({ permit: 'P', mount: 'M', concrete: '' });
     vi.mocked(ganttApi.saveComments).mockReset();
@@ -81,6 +83,56 @@ describe('GanttPage', () => {
     // 15:42 UTC is 10:42 in New York.
     expect(screen.getByText(/обновлено 14\.12 10:42/)).toBeInTheDocument();
     expect(timelineMock).toHaveBeenCalledWith({ period: 'month' });
+  });
+
+  it('marks and removes a weekday without moving work', async () => {
+    const marked = monthTimeline();
+    marked.days[1].is_day_off = true;
+    timelineMock.mockResolvedValueOnce(monthTimeline()).mockResolvedValueOnce(marked);
+    const save = vi.mocked(ganttApi.setDayOff).mockResolvedValue({ marked: true });
+    const { container } = renderPage();
+    const toggle = await screen.findByRole('button', { name: 'Выходной 02.12.2026' });
+    expect(screen.queryByRole('button', { name: 'Выходной 05.12.2026' })).toBeNull();
+    await userEvent.click(toggle);
+    expect(save).toHaveBeenCalledWith('2026-12-02', true);
+    await waitFor(() => expect(toggle).toHaveAttribute('aria-pressed', 'true'));
+    expect(container.querySelector('[data-drop-day="2026-12-02"]')?.className).toMatch(/weekend/);
+    save.mockResolvedValue({ marked: false });
+    await userEvent.click(toggle);
+    expect(save).toHaveBeenLastCalledWith('2026-12-02', false);
+    await waitFor(() => expect(toggle).toHaveAttribute('aria-pressed', 'false'));
+    expect(container.querySelector('[data-drop-day="2026-12-02"]')?.className).not.toMatch(/weekend/);
+  });
+
+  it('keeps a weekday unchanged when saving fails', async () => {
+    vi.mocked(ganttApi.setDayOff).mockRejectedValueOnce(new ApiError(403, { detail: 'Нет прав' }));
+    renderPage();
+    const toggle = await screen.findByRole('button', { name: 'Выходной 02.12.2026' });
+    await userEvent.click(toggle);
+    expect(await screen.findByRole('alert')).toHaveTextContent('Нет прав');
+    expect(toggle).toHaveAttribute('aria-pressed', 'false');
+  });
+
+  it('updates both read-only deal statuses on an extra work when only concrete changes', async () => {
+    const first = monthTimeline();
+    const next = monthTimeline();
+    next.sections[0].crews[0].bars[1].deal_statuses = ['Назначено', 'Дата согласована'];
+    timelineMock.mockResolvedValueOnce(first).mockResolvedValue(next);
+    const extra = workCard({ kind: 'dop_mount', status: 'Доп работы' });
+    workMock.mockResolvedValueOnce(extra).mockResolvedValue({
+      ...extra, concrete_status: { label: 'Дата согласована', bg: '#43A047', fg: '#FFFFFF' },
+    });
+    renderPage();
+    await userEvent.click(await screen.findByRole('button', { name: '#4690 доп 1' }));
+    const card = within(screen.getByRole('complementary'));
+    expect(await card.findByText('Статус монтажа')).toBeInTheDocument();
+    expect(card.getByText('Статус бетона')).toBeInTheDocument();
+    expect(card.getByText('Назначено')).toBeInTheDocument();
+    expect(card.getByText('Не указан')).toBeInTheDocument();
+    expect(card.getByText('Доп работы')).toBeInTheDocument();
+    expect(card.queryByRole('combobox')).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: 'Неделя' }));
+    expect(await card.findByText('Дата согласована')).toBeInTheDocument();
   });
 
   it('updates an open card when only materials change', async () => {
@@ -254,6 +306,77 @@ describe('GanttPage', () => {
     }
   });
 
+  it('disables installation when the deal only has concrete work', async () => {
+    timelineMock.mockResolvedValue(monthTimeline());
+    workMock.mockResolvedValue(workCard({
+      kind: 'concrete', version: '2026-12-14T13:00:00Z',
+      extra_options: [{ extra: 'dop_concrete', slot: 1, crews: {} }],
+    }));
+    renderPage();
+    await userEvent.click(await screen.findByRole('button', { name: '#4672' }));
+    await userEvent.click(await screen.findByText('Создать доп. работу'));
+    const form = within(screen.getByRole('dialog'));
+    expect(form.getByLabelText('Вид работы')).toHaveValue('dop_concrete');
+    expect(form.getByRole('option', { name: 'Монтаж · нет основной работы' })).toBeDisabled();
+  });
+
+  it('creates rescheduled work from its own dialog without editing the main crew', async () => {
+    timelineMock.mockResolvedValue(monthTimeline());
+    const version = '2026-12-14T13:00:00Z';
+    workMock.mockResolvedValue(workCard({ version, extra_options: [
+      { extra: 'dop_mount', slot: null, crews: {} },
+      { extra: 'shift_mount', slot: 2, crews: {} },
+    ] }));
+    const post = vi.spyOn(http, 'post').mockResolvedValue({ ok: true });
+    try {
+      renderPage();
+      await userEvent.click(await screen.findByRole('button', { name: '#4672' }));
+      await userEvent.click(await screen.findByText('Создать работу по переносу'));
+      const form = within(screen.getByRole('dialog', { name: 'Новая работа по переносу' }));
+      expect(form.getByLabelText('Вид работы')).toHaveValue('shift_mount');
+      expect(form.getByRole('option', { name: 'Бетон · нет основной работы' })).toBeDisabled();
+      expect(form.queryByLabelText('Бригада')).toBeNull();
+      fireEvent.change(form.getByLabelText('Начало'), { target: { value: '2026-12-22' } });
+      await userEvent.type(form.getByLabelText('Комментарий к переносу'), 'Дождь');
+      await userEvent.click(form.getByText('Создать в amoCRM'));
+      expect(post).toHaveBeenCalledWith('/gantt/works/w-4672/move', {
+        version, extra: 'shift_mount', slot: 2, start: '2026-12-22', days: 1, crew_id: null, comment: 'Дождь',
+      });
+      expect(await screen.findByText(/Работа по переносу создана/)).toBeInTheDocument();
+    } finally {
+      post.mockRestore();
+    }
+  });
+
+  it('creates an extra job in the offered slot and resets the crew when switching types', async () => {
+    timelineMock.mockResolvedValue(monthTimeline());
+    const version = '2026-12-14T13:00:00Z';
+    workMock.mockResolvedValue(workCard({ version, extra_options: [
+      { extra: 'dop_mount', slot: 2, crews: { a: 'Alpha' } },
+      { extra: 'dop_concrete', slot: 1, crews: {} },
+    ] }));
+    const post = vi.spyOn(http, 'post').mockResolvedValue({ ok: true });
+    try {
+      renderPage();
+      await userEvent.click(await screen.findByRole('button', { name: '#4672' }));
+      await userEvent.click(await screen.findByText('Создать доп. работу'));
+      const form = within(screen.getByRole('dialog'));
+      expect(form.getByLabelText('Бригада')).toHaveValue('');
+      await userEvent.selectOptions(form.getByLabelText('Бригада'), 'a');
+      await userEvent.selectOptions(form.getByLabelText('Вид работы'), 'dop_concrete');
+      expect(form.getByLabelText('Бригада')).toHaveValue('');
+      fireEvent.change(form.getByLabelText('Начало'), { target: { value: '2026-12-21' } });
+      await userEvent.click(form.getByText('Создать в amoCRM'));
+      expect(post).toHaveBeenCalledWith('/gantt/works/w-4672/move', {
+        version, extra: 'dop_concrete', slot: 1, start: '2026-12-21', days: 1, crew_id: null,
+      });
+      expect(await screen.findByText(/Допработа создана/)).toBeInTheDocument();
+      expect(workMock).toHaveBeenCalledTimes(2);
+    } finally {
+      post.mockRestore();
+    }
+  });
+
   it('shows the CRM error and a link to the affected deal without retrying', async () => {
     const data = monthTimeline();
     Object.assign(data.sections[0].crews[0].bars[0], {
@@ -302,6 +425,19 @@ describe('GanttPage', () => {
     });
   });
 
+  it('filters by responsible user ID, keeps the region and can reset the owner', async () => {
+    renderPage('/gantt?region=Miami');
+    const owner = await screen.findByRole('combobox', { name: 'Ответственный' });
+    await userEvent.selectOptions(owner, '102');
+    expect(currentSearch().get('responsible')).toBe('102');
+    await waitFor(() => expect(timelineMock).toHaveBeenLastCalledWith({
+      period: 'month', region: ['Miami'], responsible_id: '102',
+    }));
+    await userEvent.selectOptions(owner, '');
+    expect(currentSearch().has('responsible')).toBe(false);
+    await waitFor(() => expect(timelineMock).toHaveBeenLastCalledWith({ period: 'month', region: ['Miami'] }));
+  });
+
   it('sets a filter from the toolbar', async () => {
     renderPage();
     await screen.findByRole('heading', { name: /Декабрь 2026/ });
@@ -324,6 +460,12 @@ describe('GanttPage', () => {
     expect(link).toHaveAttribute('target', '_blank');
     expect(link).toHaveAttribute('rel', 'noopener');
     expect(within(card).getByText('Монтаж › Назначен')).toBeInTheDocument();
+    expect(within(card).getByText('Ответственный')).toBeInTheDocument();
+    expect(within(card).getByText('Джеки')).toBeInTheDocument();
+    const pull = within(card).getByRole('button', { name: 'Подтянуть из amoCRM' });
+    vi.mocked(ganttApi.comments).mockResolvedValueOnce({ permit: 'Новое', mount: '', concrete: '' });
+    await userEvent.click(pull);
+    expect(await within(card).findByDisplayValue('Новое')).toBeInTheDocument();
 
     await userEvent.click(within(card).getByRole('button', { name: 'Закрыть' }));
     expect(screen.queryByRole('complementary')).not.toBeInTheDocument();
@@ -333,10 +475,48 @@ describe('GanttPage', () => {
     workMock.mockResolvedValue(workCard());
     renderPage('/gantt', { id: 'v', email: 'v@x.com', name: 'V', role });
     expect(await screen.findByRole('columnheader', { current: 'date' })).toHaveAttribute('data-date', '2026-12-14');
+    expect(screen.queryByRole('button', { name: /Выходной/ })).toBeNull();
     await userEvent.click(screen.getByRole('button', { name: '#4672' }));
     expect(await screen.findByLabelText('Комментарий (Permit)')).toHaveAttribute('readonly');
     expect(screen.getByLabelText('Комментарий (монтаж)')).toHaveAttribute('readonly');
     expect(screen.getByLabelText('Комментарий (бетон)')).toHaveAttribute('readonly');
+  });
+
+  it.each([
+    ['dop_mount', 'Комментарий допработы'],
+    ['shift_concrete', 'Комментарий к переносу'],
+  ] as const)('saves the live comment for %s and refreshes the graph', async (kind, label) => {
+    const timeline = monthTimeline();
+    const bar = timeline.sections[0].crews[0].bars[1];
+    bar.kind = kind;
+    timelineMock.mockResolvedValue(timeline);
+    workMock.mockResolvedValue(workCard({ kind, comment: 'Снимок' }));
+    const data = { permit: 'P', mount: 'M', concrete: '', work: 'Из CRM' };
+    vi.mocked(ganttApi.comments).mockResolvedValue(data);
+    vi.mocked(ganttApi.saveComments).mockResolvedValue({ ...data, work: 'Новая запись' });
+    renderPage();
+    await userEvent.click(await screen.findByRole('button', { name: bar.label }));
+    const field = await screen.findByLabelText(label);
+    expect(field).toHaveValue('Из CRM');
+    expect(screen.queryByText('Снимок')).toBeNull();
+    fireEvent.change(field, { target: { value: 'Новая запись' } });
+    await userEvent.click(screen.getByText('Сохранить комментарии в amoCRM'));
+    expect(ganttApi.saveComments).toHaveBeenCalledWith(bar.work_id, {
+      work: { before: 'Из CRM', after: 'Новая запись' },
+    });
+    await screen.findByText('Комментарии сохранены в amoCRM');
+    expect(timelineMock).toHaveBeenCalledTimes(2);
+    expect(field).toHaveValue('Новая запись');
+  });
+
+  it('shows the cached work comment read-only if CRM cannot be reached', async () => {
+    workMock.mockResolvedValue(workCard({ kind: 'dop_mount' }));
+    vi.mocked(ganttApi.comments).mockRejectedValueOnce(new Error());
+    renderPage();
+    await userEvent.click(await screen.findByRole('button', { name: '#4690 доп 1' }));
+    const input = await screen.findByLabelText('Комментарий допработы (из графика)');
+    expect(input).toHaveValue('Докрутить');
+    expect(input).toHaveAttribute('readonly');
   });
 
   it('edits only changed deal comments and preserves a draft after a conflict', async () => {

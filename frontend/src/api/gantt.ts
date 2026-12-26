@@ -7,7 +7,7 @@ import { http } from './client';
 
 export type GanttPeriod = 'week' | 'month' | 'quarter';
 export type GanttWorkType = 'all' | 'main' | 'dop';
-export type GanttWorkKind = 'mount' | 'concrete' | 'dop_mount' | 'dop_concrete';
+export type GanttWorkKind = 'mount' | 'concrete' | 'dop_mount' | 'dop_concrete' | 'shift_mount' | 'shift_concrete';
 
 export interface GanttAccess {
   access: boolean;
@@ -25,10 +25,13 @@ export interface GanttDay {
   day: number;
   weekday: string;
   is_weekend: boolean;
+  is_day_off: boolean;
   is_today: boolean;
 }
 
 export interface GanttBar {
+  responsible_id: number | null;
+  deal_statuses: [string | null, string | null];
   movable?: boolean;
   resizable?: boolean;
   move_crew_ids?: string[];
@@ -90,6 +93,7 @@ export interface GanttTimeline {
   legend: GanttLegendItem[];
   show_overlaps: boolean;
   regions: string[];
+  responsibles: { id: number; name: string }[];
   synced_at: string | null;
   problems_count: number;
   /** First day of tracking: nothing earlier is shown (YYYY-MM-01). */
@@ -103,14 +107,32 @@ export interface GanttTimelineQuery {
   crew_id?: string[];
   group_id?: string[];
   region?: string[];
+  responsible_id?: string;
   work_type?: GanttWorkType;
   include_hidden?: boolean;
 }
 
-export type DealComments = Record<'permit' | 'mount' | 'concrete', string>;
+export type DealComments = Record<'permit' | 'mount' | 'concrete', string> & { work?: string };
 export type CommentChanges = Partial<Record<keyof DealComments, { before: string; after: string }>>;
 
+export interface ExtraOption {
+  extra: 'dop_mount' | 'dop_concrete' | 'shift_mount' | 'shift_concrete';
+  slot: number | null;
+  crews: Record<string, string>;
+}
+
+interface DealStatus {
+  label: string | null;
+  bg: string;
+  fg: string;
+}
+
 export interface GanttWorkCard {
+  responsible_name: string;
+  mount_status: DealStatus;
+  concrete_status: DealStatus;
+  version?: string;
+  extra_options?: ExtraOption[] | null;
   work_id: string;
   lead_id: number;
   label: string;
@@ -196,6 +218,8 @@ export function ganttQueryString(query: GanttTimelineQuery): string {
 }
 
 export const ganttApi = {
+  setDayOff: (date: string, marked: boolean) =>
+    http.put<{ marked: boolean }>(`/gantt/settings/days-off/${encodeURIComponent(date)}`, { marked }),
   access: () => http.get<GanttAccess>('/gantt/access'),
   timeline: (query: GanttTimelineQuery) =>
     http.get<GanttTimeline>(`/gantt/timeline${ganttQueryString(query)}`),

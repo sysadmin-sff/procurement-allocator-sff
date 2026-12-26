@@ -611,6 +611,7 @@ erDiagram
     GanttStatusGroup ||--o{ GanttStatusGroupMember : "CASCADE"
 
     GanttDeal {
+        bigint responsible_user_id "текущий ответственный amoCRM, nullable"
         bigint lead_id PK
         string deal_number
         bigint pipeline_id
@@ -624,8 +625,8 @@ erDiagram
     GanttWork {
         uuid id PK
         bigint lead_id "UNIQUE с kind, seq"
-        string kind "mount/concrete/dop_mount/dop_concrete"
-        int seq "номер доп. блока, иначе 1"
+        string kind "mount/concrete/dop_mount/dop_concrete/shift_mount/shift_concrete"
+        int seq "допмонтаж 1–3, перенос 1–2, остальные 0"
         uuid crew_id
         bigint crew_enum_id
         date start_date
@@ -681,6 +682,7 @@ erDiagram
   из amo (`field_id`, `enum_id`, `label`, `missing_since`); источник блока
   «Новые статусы из amo».
 - `gantt_settings` — одна строка (`id = 1`): `show_overlaps`,
+  `days_off` (JSONB, отсортированные даты YYYY-MM-DD для серой подсветки, ADR-0104),
   `no_concrete_values` (значения «Бетон — Партнёр», при которых бетонная
   работа не создаётся; применяется при следующем разборе сделки),
   `track_from` (date, 1-е число месяца, по умолчанию 2026-10-01): начало учёта —

@@ -94,6 +94,7 @@ def test_seed_status_groups():
         "Не показывать",
         "Без статуса",
         "Прочее",
+        "Работы по переносу",
     ]
     by_name = {g[0]: g for g in groups}
     assert by_name["Назначено"][1:3] == ("#43A047", "#FFFFFF")
@@ -114,6 +115,8 @@ def test_seed_status_groups():
     assert members["Предварительно"] == {"предложение", "торги", "пермит одобрен"}
     assert members["Пермит"] == {"пермит"}
     assert members["Рекламация"] == {"рекламация"}
+    assert by_name["Работы по переносу"][1:3] == ("#00796B", "#FFFFFF")
+    assert members["Работы по переносу"] == {"работы по переносу"}
     assert members["Доп. работы"] == {"доп работы"}
     assert members["Не показывать"] == {"не делаем", "отменен"}
 

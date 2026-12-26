@@ -286,6 +286,8 @@ def apply_lead(
 
     deal.deal_number = clip(snapshot.deal_number, NUMBER_LENGTH)
     deal.name = snapshot.name
+    if "responsible_user_id" in lead:
+        deal.responsible_user_id = snapshot.responsible_user_id
     deal.pipeline_id = snapshot.pipeline_id
     deal.status_id = snapshot.status_id
     deal.region = clip(snapshot.region)

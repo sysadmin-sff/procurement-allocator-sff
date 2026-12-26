@@ -16,8 +16,8 @@ GANTT_PIPELINE = 8740506
 
 
 def field_id(key: str) -> int:
-    for name in ("dop_crew", "dop_date", "dop_days", "dop_comment"):
-        if key.startswith(name + "_"):
+    for name, ids in FIELDS.model_dump().items():
+        if isinstance(ids, tuple) and key.startswith(name + "_"):
             return getattr(FIELDS, name)[int(key.rsplit("_", 1)[1]) - 1]
     return getattr(FIELDS, key)
 

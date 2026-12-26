@@ -8,7 +8,7 @@ from sqlalchemy import event, inspect, select, update
 
 from app.core.database import SessionLocal, get_db
 from app.gantt.access import require_gantt_edit
-from app.gantt.config import GanttFieldIds
+from app.gantt.config import SHIFT_KINDS, GanttFieldIds, shift_blocks
 from app.gantt.models import (
     GanttCrew,
     GanttCrewBinding,
@@ -26,6 +26,8 @@ WORKS = {
     "concrete": "Бетон",
     "dop_concrete": "Доп. бетон",
     **{f"dop_mount{i}": f"Доп. монтаж {i}" for i in range(1, 4)},
+    **{f"shift_mount{i}": f"Перенос монтажа {i}" for i in (1, 2)},
+    **{f"shift_concrete{i}": f"Перенос бетона {i}" for i in (1, 2)},
     "deal": "Сделка",
 }
 
@@ -45,6 +47,12 @@ def catalog(f):
         add(f"dop_mount{i + 1}", f.dop_date[i], f.dop_days[i], f.dop_crew[i])
         fields[f.dop_comment[i]] = (f"dop_mount{i + 1}", "comment", "Комментарий")
     fields[f.dop_concrete_comment] = ("dop_concrete", "comment", "Комментарий")
+    for kind in SHIFT_KINDS:
+        for seq, block in enumerate(shift_blocks(f, kind), 1):
+            key = f"{kind}{seq}"
+            fields[block.date] = (key, "date", "Начало")
+            fields[block.days] = (key, "days", "Дней")
+            fields[block.comment] = (key, "comment", "Комментарий")
     for key, label in zip(COMMENTS, ["Permit", "монтаж", "бетон"], strict=True):
         fields[COMMENTS[key]] = ("deal", "comment", "Комментарий · " + label)
     fields[f.mount_fact] = ("mount", "fact", "Факт")
@@ -113,7 +121,8 @@ class Attempt:
                 changes.append(change(fid, old, name or str(new_id), old_id, new_id))
             elif kind == "date":
                 new_day = _Values({"custom_fields_values": [item]}).day(fid)
-                changes.append(change(fid, str(values.day(fid)), str(new_day)))
+                old_day = values.day(fid)
+                changes.append(change(fid, old_day.isoformat() if old_day else None, str(new_day)))
             else:
                 changes.append(
                     change(
@@ -194,7 +203,18 @@ def watch_settings(request: Request, user=Depends(require_gantt_edit), db=Depend
                 pairs = []
                 for col in inspect(obj).mapper.column_attrs:
                     hist = inspect(obj).attrs[col.key].history
-                    if hist.has_changes():
+                    if col.key == "days_off" and hist.has_changes():
+                        before = set(next(iter(hist.deleted), []))
+                        after = set(next(iter(hist.added), []))
+                        for day in sorted(before ^ after):
+                            pairs.append(
+                                (
+                                    f"Выходной · {day}",
+                                    "Да" if day in before else "Нет",
+                                    "Да" if day in after else "Нет",
+                                )
+                            )
+                    elif hist.has_changes():
                         pairs.append(
                             (
                                 LABELS.get(col.key, col.key),

@@ -1,4 +1,4 @@
-"""Live deal comments shared by all works, ADR-0089."""
+"""Live deal and work comments, ADR-0089 and ADR-0105."""
 
 import os
 from datetime import datetime, timezone
@@ -17,13 +17,12 @@ from app.gantt.access import require_gantt_edit, require_gantt_view
 from app.gantt.config import PIPELINE_IDS, GanttSettings, _is_amo_url
 from app.gantt.history import COMMENTS, Attempt
 from app.gantt.models import GanttDeal, GanttSettingsRow, GanttWork
-from app.gantt.moves import writer_client
-from app.gantt.rules import _Values
+from app.gantt.moves import MAIN_FOR_EXTRA, extra_blocks, writer_client
+from app.gantt.rules import _Values, build_works
 from app.gantt.store import apply_lead
 
 router = APIRouter(dependencies=[Depends(require_gantt_view)])
-Key = Literal["permit", "mount", "concrete"]
-FIELDS: dict[Key, int] = COMMENTS
+Key = Literal["permit", "mount", "concrete", "work"]
 PATH = "/works/{work_id}/comments"
 REFRESH_PATH = "/works/{work_id}/refresh"
 
@@ -32,6 +31,7 @@ class Comments(BaseModel):
     permit: str
     mount: str
     concrete: str
+    work: str | None = None
 
 
 class Edit(BaseModel):
@@ -42,7 +42,7 @@ class Edit(BaseModel):
 
 class Changes(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    changes: dict[Key, Edit] = Field(min_length=1, max_length=3)
+    changes: dict[Key, Edit] = Field(min_length=1, max_length=4)
 
 
 def _forward(request: Request, work_id: UUID, body: Changes | None) -> Comments:
@@ -66,7 +66,18 @@ def _forward(request: Request, work_id: UUID, body: Changes | None) -> Comments:
         raise HTTPException(502, "Нет ответа сервиса. Проверьте комментарии в amoCRM.") from None
 
 
-def _read(client, path, lead_id):
+def _comment_fields(work, config):
+    fields = dict(COMMENTS)
+    if work.kind in MAIN_FOR_EXTRA:
+        blocks = extra_blocks(config, work.kind)
+        index = work.seq if work.kind == "dop_concrete" else work.seq - 1
+        if not 0 <= index < len(blocks):
+            raise HTTPException(409, "Неизвестный номер работы.")
+        fields["work"] = blocks[index].comment
+    return fields
+
+
+def _read(client, path, lead_id, fields):
     lead = client.get(path).raise_for_status().json()
     if (
         lead.get("id") != lead_id
@@ -76,17 +87,33 @@ def _read(client, path, lead_id):
         raise HTTPException(409, "Сделка больше недоступна в Ганте.")
     values = _Values(lead)
     return lead, {
-        key: str(values.raw(fid) or "").replace("\r\n", "\n") for key, fid in FIELDS.items()
+        key: str(values.raw(fid) or "").replace("\r\n", "\n") for key, fid in fields.items()
     }
 
 
-def _exchange(client, lead_id, body, audit=None):
+def _exchange(client, work, body, audit, config, excluded):
+    lead_id = work.lead_id
+    fields = _comment_fields(work, config)
+    editing_work = body is not None and "work" in body.changes
+    if editing_work and "work" not in fields:
+        raise HTTPException(422, "У основной работы нет отдельного комментария.")
     if str(client.get("/api/v4/account").raise_for_status().json().get("id")) != "32002014":
         raise HTTPException(503, "Неверный аккаунт amoCRM")
     path = f"/api/v4/leads/{lead_id}"
-    lead, current = _read(client, path, lead_id)
+    lead, current = _read(client, path, lead_id, fields)
     if body is None:
         return lead, Comments(**current)
+    if editing_work:
+        if not any(
+            draft.kind == work.kind and draft.seq == work.seq
+            for draft in build_works(lead, config, excluded)
+        ):
+            raise HTTPException(409, "Работа больше недоступна в amoCRM. Обновите график.")
+        text = body.changes["work"].after
+        if "\n" in text or "\r" in text or len(text) > 255:
+            raise HTTPException(
+                422, "Комментарий работы должен занимать одну строку до 255 символов."
+            )
     patch = []
     for key, edit in body.changes.items():
         if key == "permit" and ("\n" in edit.after or "\r" in edit.after):
@@ -96,7 +123,7 @@ def _exchange(client, lead_id, body, audit=None):
         if current[key] != edit.before:
             raise HTTPException(409, "Комментарий уже изменили в amoCRM. Обновите данные.")
         patch.append(
-            {"field_id": FIELDS[key], "values": [{"value": edit.after}] if edit.after else None}
+            {"field_id": fields[key], "values": [{"value": edit.after}] if edit.after else None}
         )
     if patch:
         if audit:
@@ -107,7 +134,7 @@ def _exchange(client, lead_id, body, audit=None):
             if audit and exc.response.status_code in (400, 401, 403, 404, 422, 429):
                 audit.reject()
             raise
-        lead, current = _read(client, path, lead_id)
+        lead, current = _read(client, path, lead_id, fields)
         if any(current[k] != edit.after for k, edit in body.changes.items()):
             raise HTTPException(409, "Запись не подтверждена. Проверьте комментарии в amoCRM.")
     return lead, Comments(**current)
@@ -124,7 +151,7 @@ def _handle(work_id, request, db, body=None, user=None, *, refresh=False):
     if not token or not _is_amo_url(url):
         raise HTTPException(503, "Интеграция amoCRM не настроена.")
     query = (
-        select(GanttDeal)
+        select(GanttDeal, GanttWork)
         .join(GanttWork, GanttWork.lead_id == GanttDeal.lead_id)
         .where(
             GanttWork.id == work_id,
@@ -133,15 +160,21 @@ def _handle(work_id, request, db, body=None, user=None, *, refresh=False):
             GanttDeal.pipeline_id.in_(PIPELINE_IDS),
         )
     )
-    deal = db.scalar(query.with_for_update(of=GanttDeal) if body or refresh else query)
-    if not deal:
+    row = db.execute(
+        query.with_for_update(of=GanttDeal) if body or refresh else query
+    ).one_or_none()
+    if not row:
         raise HTTPException(404, "Работа недоступна.")
+    deal, work = row
+    cfg = GanttSettings(_env_file=None)
+    settings = db.get(GanttSettingsRow, 1)
+    excluded = settings.no_concrete_values if settings else []
     try:
         with httpx.Client(
             base_url=url, headers={"Authorization": "Bearer " + token}, timeout=8, trust_env=False
         ) as client:
             audit = Attempt(db, user, deal) if body else None
-            lead, comments = _exchange(client, deal.lead_id, body, audit)
+            lead, comments = _exchange(client, work, body, audit, cfg.fields, excluded)
     except (httpx.HTTPError, ValueError, KeyError, TypeError, AttributeError):
         raise HTTPException(
             502,
@@ -150,12 +183,11 @@ def _handle(work_id, request, db, body=None, user=None, *, refresh=False):
             else "Не удалось подтвердить данные. Проверьте комментарии в amoCRM.",
         ) from None
     if body or refresh:
-        settings = db.get(GanttSettingsRow, 1)
         apply_lead(
             db,
             lead,
-            GanttSettings(_env_file=None),
-            settings.no_concrete_values if settings else [],
+            cfg,
+            excluded,
             datetime.now(timezone.utc),
         )
         if audit:
@@ -186,7 +218,7 @@ def refresh_work(work_id: UUID, request: Request, db: Session = Depends(get_db))
     return {"ok": True}
 
 
-@router.get(PATH)
+@router.get(PATH, response_model_exclude_none=True)
 def read_comments(
     work_id: UUID, request: Request, response: Response, db: Session = Depends(get_db)
 ) -> Comments:
@@ -194,7 +226,7 @@ def read_comments(
     return _handle(work_id, request, db)
 
 
-@router.patch(PATH)
+@router.patch(PATH, response_model_exclude_none=True)
 def save_comments(
     work_id: UUID,
     body: Changes,

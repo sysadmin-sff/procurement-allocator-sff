@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useCurrentUser } from '../../auth/AuthContext';
-import { canViewGanttHistory } from './access';
-import { ganttApi, type GanttWorkCard } from '../../api/gantt';
+import { ExtraWork } from './ExtraWork';
+import { canEditGantt, canViewGanttHistory } from './access';
+import { ganttApi, type GanttBar, type GanttWorkCard } from '../../api/gantt';
 import { DealCommentsEditor } from './DealCommentsEditor';
 import { ChangeDialog, type Change } from './ChangeDialog';
 import { Button } from '../../components/Button';
@@ -17,6 +18,7 @@ type CardState =
   | { status: 'error'; error: unknown };
 
 interface WorkCardProps {
+  bar: GanttBar;
   workId: string;
   label: string;
   onClose: () => void;
@@ -27,8 +29,11 @@ interface WorkCardProps {
 }
 
 /** Side card of one work (design §8.2): what amo says about it, and the link there. */
-export function WorkCard({ workId, label, onClose, resizeVersion, reload, revision, onDraft }: WorkCardProps) {
-  const canReadHistory = canViewGanttHistory(useCurrentUser().role);
+export function WorkCard({ bar, workId, label, onClose, resizeVersion, reload, revision, onDraft }: WorkCardProps) {
+  const { role } = useCurrentUser();
+  const canReadHistory = canViewGanttHistory(role);
+  const [refresh, setRefresh] = useState(0);
+  const [notice, setNotice] = useState('');
   const [state, setState] = useState<CardState>({ status: 'loading' });
 
   useEffect(() => {
@@ -47,7 +52,7 @@ export function WorkCard({ workId, label, onClose, resizeVersion, reload, revisi
     return () => {
       cancelled = true;
     };
-  }, [workId, revision]);
+  }, [workId, revision, refresh]);
 
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
@@ -72,17 +77,28 @@ export function WorkCard({ workId, label, onClose, resizeVersion, reload, revisi
           workId={workId} version={resizeVersion} reload={reload} onClose={onClose} />
       )}
       {state.status === 'ready' && <CardBody card={state.card} />}
+      {notice && <div role="status">{notice}</div>}
+      {state.status === 'ready' && canEditGantt(role) && state.card.version &&
+        state.card.extra_options && ['mount', 'concrete'].includes(state.card.kind) && (
+          <ExtraWork card={state.card} options={state.card.extra_options} version={state.card.version}
+            onUpdate={(message) => {
+              setNotice(message);
+              setRefresh((value) => value + 1);
+              reload();
+            }} />
+        )}
       {canReadHistory && state.status === 'ready' && (
         <Link className={styles.toolButton} to={`/gantt/history?lead_id=${state.card.lead_id}&work_id=${workId}&period=month`}>
           История изменений
         </Link>
       )}
-      <DealCommentsEditor workId={workId} onDraft={onDraft} />
+      <DealCommentsEditor workId={workId} onDraft={onDraft} onSaved={reload}
+        kind={bar.kind} syncedComment={bar.comment} />
     </aside>
   );
 }
 
-function DurationEditor({ url, crew, days, start, version, workId, label, reload, onClose }: WorkCardProps & {
+function DurationEditor({ url, crew, days, start, version, workId, label, reload, onClose }: Pick<WorkCardProps, 'workId' | 'label' | 'reload' | 'onClose'> & {
   url: string; crew: string; days: number; start: string; version: string;
 }) {
   const input = useRef<HTMLInputElement>(null);
@@ -135,10 +151,24 @@ function DurationEditor({ url, crew, days, start, version, workId, label, reload
   );
 }
 
+function StatusRow({ name, status }: { name: string; status: GanttWorkCard['mount_status'] }) {
+  return (
+    <>
+      <dt>{name}</dt>
+      <dd>
+        <span className={styles.statusPill} style={{ background: status.bg, color: status.fg }}>
+          {status.label || 'Не указан'}
+        </span>
+      </dd>
+    </>
+  );
+}
+
 function CardBody({ card }: { card: GanttWorkCard }) {
   const facts: [string, string | null][] = [
     ['Сделка', card.deal_name],
     ['Этап', card.stage],
+    ['Ответственный', card.responsible_name],
     ['Бригада', card.crew_name ?? 'ПЛАН (не назначена)'],
     [
       'Даты',
@@ -148,13 +178,16 @@ function CardBody({ card }: { card: GanttWorkCard }) {
     ],
     ['Регион', card.region],
     ['Материалы', card.materials_status],
-    ['Комментарий допработы', card.comment],
   ];
   return (
     <>
-      <span className={styles.statusPill} style={{ background: card.bg, color: card.fg }}>
-        {card.status ?? card.group_name}
-      </span>
+      <dl className={styles.facts}>
+        <StatusRow name="Статус монтажа" status={card.mount_status} />
+        <StatusRow name="Статус бетона" status={card.concrete_status} />
+        {card.kind !== 'mount' && card.kind !== 'concrete' && (
+          <StatusRow name="Вид работы" status={{ label: card.status ?? card.group_name, bg: card.bg, fg: card.fg }} />
+        )}
+      </dl>
       <dl className={styles.facts}>
         {facts
           .filter((fact): fact is [string, string] => fact[1] != null && fact[1] !== '')

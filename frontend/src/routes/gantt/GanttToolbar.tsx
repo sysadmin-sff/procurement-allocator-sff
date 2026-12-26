@@ -70,6 +70,10 @@ export function GanttToolbar({
   onSearchEnter,
 }: GanttToolbarProps) {
   const role = useContext(AuthContext)?.role;
+  const owners = (timeline?.responsibles ?? []).map(({ id, name }) => ({ value: String(id), label: name }));
+  if (view.responsible && !owners.some((o) => o.value === view.responsible)) {
+    owners.push({ value: view.responsible, label: view.responsible === '0' ? 'Не указан' : `amoCRM №${view.responsible}` });
+  }
   const canConfigure = role === 'admin' || role === 'superadmin';
 
   function step(direction: 1 | -1) {
@@ -170,6 +174,12 @@ export function GanttToolbar({
           value={view.group[0] ?? ''}
           options={legend.map((item) => ({ value: item.group_id, label: item.name }))}
           onChange={(value) => update({ group: value ? [value] : [] })}
+        />
+        <Filter
+          label="Ответственный"
+          value={view.responsible ?? ''}
+          options={owners}
+          onChange={(value) => update({ responsible: value || undefined })}
         />
         <Filter
           label="Регион"

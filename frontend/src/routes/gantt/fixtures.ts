@@ -11,6 +11,7 @@ export function decemberDays(today = 14): GanttDay[] {
       day: index + 1,
       weekday: WEEKDAYS[weekday],
       is_weekend: weekday >= 5,
+      is_day_off: false,
       is_today: index + 1 === today,
     };
   });
@@ -18,6 +19,8 @@ export function decemberDays(today = 14): GanttDay[] {
 
 export function bar(patch: Partial<GanttBar> = {}): GanttBar {
   return {
+    responsible_id: 101,
+    deal_statuses: ['Назначено', null],
     work_id: 'w-4672',
     lead_id: 4672,
     label: '#4672',
@@ -127,6 +130,7 @@ export function monthTimeline(): GanttTimeline {
     ],
     show_overlaps: false,
     regions: ['Miami', 'Tampa'],
+    responsibles: [{ id: 101, name: 'Джеки' }, { id: 102, name: 'Ренат' }],
     synced_at: '2026-12-14T15:42:00Z',
     problems_count: 3,
     track_from: '2026-10-01',
@@ -143,6 +147,9 @@ export function workCard(patch: Partial<GanttWorkCard> = {}): GanttWorkCard {
     finish: '2026-12-05',
     days: 5,
     status: 'Назначено',
+    responsible_name: 'Джеки',
+    mount_status: { label: 'Назначено', bg: '#43A047', fg: '#FFFFFF' },
+    concrete_status: { label: null, bg: '#B0BEC5', fg: '#263238' },
     group_name: 'Назначено',
     bg: '#43A047',
     fg: '#FFFFFF',

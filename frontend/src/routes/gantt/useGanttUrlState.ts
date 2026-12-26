@@ -3,7 +3,7 @@ import { useSearchParams } from 'react-router-dom';
 import type { GanttPeriod, GanttTimelineQuery, GanttWorkType } from '../../api/gantt';
 
 /* View state of «Гант» lives in the URL, as on «Замеры»:
-   ?period=month&anchor=2026-12-01&section=…&crew=…&group=…&region=…&type=…&q=…
+   ?period=month&anchor=2026-12-01&section=…&crew=…&group=…&region=…&responsible=…&type=…&q=…
    An absent parameter is not sent, so the API applies its defaults (month of
    today in New York). */
 
@@ -14,11 +14,12 @@ export interface GanttViewState {
   crew: string[];
   group: string[];
   region: string[];
+  responsible?: string;
   type: GanttWorkType;
   q: string;
 }
 
-export type GanttViewPatch = Partial<Record<'period' | 'anchor' | 'type' | 'q', string | undefined>> &
+export type GanttViewPatch = Partial<Record<'period' | 'anchor' | 'responsible' | 'type' | 'q', string | undefined>> &
   Partial<Record<'section' | 'crew' | 'group' | 'region', string[]>>;
 
 const PERIODS: readonly GanttPeriod[] = ['week', 'month', 'quarter'];
@@ -38,6 +39,7 @@ export function readGanttView(params: URLSearchParams): GanttViewState {
     crew: list(params, 'crew'),
     group: list(params, 'group'),
     region: list(params, 'region'),
+    responsible: params.get('responsible')?.match(/^(0|[1-9]\d*)$/)?.[0],
     type: TYPES.find((t) => t === params.get('type')) ?? 'all',
     q: params.get('q') ?? '',
   };
@@ -50,6 +52,7 @@ export function timelineQuery(view: GanttViewState): GanttTimelineQuery {
   if (view.section.length) query.section_id = view.section;
   if (view.crew.length) query.crew_id = view.crew;
   if (view.group.length) query.group_id = view.group;
+  if (view.responsible) query.responsible_id = view.responsible;
   if (view.region.length) query.region = view.region;
   if (view.type !== 'all') query.work_type = view.type;
   return query;

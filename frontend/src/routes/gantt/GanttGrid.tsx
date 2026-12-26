@@ -27,6 +27,8 @@ const DAY_WIDTH: Record<GanttPeriod, number> = { week: 120, month: 33, quarter: 
 interface GanttGridProps {
   timeline: GanttTimeline;
   reload?: () => void;
+  onDayOff?: (date: string, marked: boolean) => void;
+  dayBusy?: boolean;
   search: string;
   selectedId?: string | null;
   onSelect: (bar: GanttBarData) => void;
@@ -34,13 +36,14 @@ interface GanttGridProps {
 
 function dayClass(day: GanttDay, base: string): string {
   const classes = [base];
-  if (day.is_weekend) classes.push(styles.weekend);
+  if (day.is_weekend || day.is_day_off) classes.push(styles.weekend);
+  if (day.is_day_off) classes.push(styles.dayOff);
   if (day.is_today) classes.push(styles.today);
   if (day.day === 1) classes.push(styles.monthStart);
   return classes.join(' ');
 }
 
-export function GanttGrid({ timeline, search, selectedId, onSelect, reload }: GanttGridProps) {
+export function GanttGrid({ timeline, search, selectedId, onSelect, reload, onDayOff, dayBusy }: GanttGridProps) {
   const [drag, setDrag] = useState<GanttBarData | null>(null);
   const [notice, setNotice] = useState('');
   const [change, setChange] = useState<Change>();
@@ -131,8 +134,19 @@ export function GanttGrid({ timeline, search, selectedId, onSelect, reload }: Ga
               data-date={day.date}
               data-focus={target?.date === day.date || undefined}
               aria-current={day.is_today ? 'date' : undefined}
-              title={day.is_today ? `Сегодня · ${day.date}` : day.date}
+              title={`${day.is_today ? 'Сегодня · ' : ''}${day.date}${day.is_day_off ? ' · Выходной' : ''}`}
             >
+              {onDayOff && !day.is_weekend && (
+                <button
+                  type="button"
+                  className={styles.dayToggle}
+                  aria-label={`Выходной ${formatDay(day.date)}`}
+                  aria-pressed={day.is_day_off}
+                  title={day.is_day_off ? 'Снять отметку «Выходной»' : 'Отметить как выходной'}
+                  disabled={dayBusy || !!drag}
+                  onClick={() => onDayOff(day.date, !day.is_day_off)}
+                />
+              )}
               <span className={styles.dayNumber}>{day.day}</span>
               {!compact && <span className={styles.weekday}>{day.weekday}</span>}
             </div>

@@ -94,6 +94,7 @@ def test_timeline_month_basic(seeded, login):
         "day": 1,
         "weekday": "Вт",
         "is_weekend": False,
+        "is_day_off": False,
         "is_today": False,
     }
     assert [s["name"] for s in body["sections"]] == ["Бетон", "Монтаж"]
@@ -331,3 +332,107 @@ def test_anchor_before_tracking_start_is_clamped(seeded, login):
     body = login().get("/gantt/timeline", params={"period": "month", "anchor": "2026-08-15"}).json()
     assert body["track_from"] == "2026-10-01"
     assert body["period"]["start"] == "2026-10-01"
+
+
+def test_shared_days_off_are_visual_only(seeded, login, restore_seeds):
+    path = "/gantt/settings/days-off/2026-12-02"
+    pm = login("project_manager")
+    before = pm.get("/gantt/timeline", params=DEC).json()
+    revision = pm.get("/gantt/revision").json()
+    for role in ("employee", "gantt_viewer"):
+        assert login(role).put(path, json={"marked": True}).status_code == 403
+    assert pm.put("/gantt/settings/days-off/2026-12-05", json={"marked": True}).status_code == 422
+    for _ in range(2):
+        assert pm.put(path, json={"marked": True}).status_code == 200
+    assert pm.get("/gantt/revision").json() != revision
+    viewer = login("gantt_viewer")
+    before["days"][1]["is_day_off"] = True
+    assert pm.get("/gantt/timeline", params=DEC).json() == before
+    assert viewer.get("/gantt/timeline", params=DEC).json()["days"][1]["is_day_off"]
+    admin = login("admin")
+    assert admin.put(path, json={"marked": False}).status_code == 200
+    assert not viewer.get("/gantt/timeline", params=DEC).json()["days"][1]["is_day_off"]
+    assert admin.get("/gantt/history").json()["total"] == 2
+
+
+def test_each_work_shows_both_deal_statuses(api_db, login):
+    db, _ = api_db
+    start = date(2026, 12, 2)
+    lead = make_lead(
+        12,
+        mount_plan=start,
+        mount_days=2,
+        concrete_start=start,
+        concrete_days=2,
+        dop_date_1=start,
+        dop_days_1=1,
+        shift_concrete_date_1=start,
+        shift_concrete_days_1=1,
+        mount_status=("Работают", 901),
+        concrete_status=("Рекламация", 902),
+    )
+    apply_lead(db, lead, SETTINGS, NO_CONCRETE, NOW)
+    db.commit()
+    viewer = login("gantt_viewer")
+    timeline = viewer.get("/gantt/timeline", params=DEC).json()
+    bars = [b for s in timeline["sections"] for c in s["crews"] for b in c["bars"]]
+    assert {b["kind"] for b in bars} == {"mount", "concrete", "dop_mount", "shift_concrete"}
+    for bar in bars:
+        assert bar["deal_statuses"] == ["Работают", "Рекламация"]
+        card = viewer.get(f"/gantt/works/{bar['work_id']}").json()
+        assert card["mount_status"]["label"] == "Работают"
+        assert card["mount_status"]["bg"] == "#43A047"
+        assert card["concrete_status"]["label"] == "Рекламация"
+        assert card["concrete_status"]["bg"] == "#E53935"
+
+
+def test_responsible_filter_covers_all_work_types_and_reassignment(api_db, login):
+    from app.measurements.models import MeasurementsAmoUser
+
+    db, _ = api_db
+    user = MeasurementsAmoUser(amo_user_id=78123456, name="Jackie", synced_at=NOW, is_active=True)
+    db.add(user)
+    first = date(2026, 12, 2)
+    lead = make_lead(
+        101,
+        mount_plan=first,
+        mount_days=3,
+        crew=("A", 9),
+        dop_date_1=first,
+        dop_days_1=1,
+        shift_concrete_date_2=first,
+        shift_concrete_days_2=1,
+        concrete_start=first,
+        concrete_days=2,
+    )
+    lead["responsible_user_id"] = user.amo_user_id
+    another = make_lead(102, crew=("B", 10), mount_plan=first, mount_days=4)
+    another["responsible_user_id"] = 78123457
+    for item in (lead, another, make_lead(103, mount_plan=first, mount_days=1)):
+        apply_lead(db, item, SETTINGS, [], NOW)
+    db.commit()
+    client = login("gantt_viewer")
+
+    def filtered(uid):
+        data = client.get("/gantt/timeline", params={**DEC, "responsible_id": uid}).json()
+        return data, [b for c in crews_by_name(data).values() for b in c["bars"]]
+
+    data, bars = filtered(user.amo_user_id)
+    assert {b["kind"] for b in bars} == {"mount", "concrete", "dop_mount", "shift_concrete"}
+    assert data["period_crew_days"] == 3
+    assert {o["id"]: o["name"] for o in data["responsibles"]} == {
+        78123456: "Jackie",
+        78123457: "amoCRM №78123457",
+        0: "Не указан",
+    }
+    assert [b["lead_id"] for b in filtered(0)[1]] == [103]
+    path = f"/gantt/works/{bars[0]['work_id']}"
+    assert client.get(path).json()["responsible_name"] == "Jackie"
+    lead["responsible_user_id"] = 78123457
+    apply_lead(db, lead, SETTINGS, [], NOW)
+    db.commit()
+    assert not filtered(user.amo_user_id)[1]
+    assert len(filtered(78123457)[1]) == 5
+    assert client.get(path).json()["responsible_name"] == "amoCRM №78123457"
+    db.delete(user)
+    db.commit()

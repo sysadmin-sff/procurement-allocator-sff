@@ -32,7 +32,7 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.database import Base
 
-WORK_KINDS = ("mount", "concrete", "dop_mount", "dop_concrete")
+WORK_KINDS = ("mount", "concrete", "dop_mount", "dop_concrete", "shift_mount", "shift_concrete")
 CREW_KINDS = ("crew", "plan", "test")
 PLAN_FOR = ("mount", "concrete", "dop")
 GROUP_ROLES = ("normal", "empty", "other")
@@ -50,6 +50,7 @@ class GanttDeal(Base):
     __tablename__ = "gantt_deals"
 
     lead_id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=False)
+    responsible_user_id: Mapped[int | None] = mapped_column(BigInteger)
     deal_number: Mapped[str | None] = mapped_column(String(64))
     name: Mapped[str | None] = mapped_column(Text)
     pipeline_id: Mapped[int | None] = mapped_column(BigInteger)
@@ -203,6 +204,9 @@ class GanttSettingsRow(Base):
         Boolean, nullable=False, server_default=text("false")
     )
     no_concrete_values: Mapped[list[str]] = mapped_column(
+        JSONB, nullable=False, server_default=text("'[]'::jsonb")
+    )
+    days_off: Mapped[list[str]] = mapped_column(
         JSONB, nullable=False, server_default=text("'[]'::jsonb")
     )
     track_from: Mapped[date] = mapped_column(

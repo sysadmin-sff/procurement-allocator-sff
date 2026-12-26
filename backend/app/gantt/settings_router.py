@@ -482,4 +482,24 @@ def patch_general(body: GeneralPatch, db: Session = Depends(get_db)) -> GeneralP
     )
 
 
+class DayOff(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    marked: bool
+
+
+@settings_router.put("/days-off/{day}", response_model=DayOff)
+def set_day_off(day: date, body: DayOff, db: Session = Depends(get_db)) -> DayOff:
+    if day.weekday() >= 5:
+        raise HTTPException(422, "Суббота и воскресенье уже отмечены как выходные")
+    settings = db.get(GanttSettingsRow, 1, with_for_update=True)
+    dates = set(settings.days_off)
+    if body.marked:
+        dates.add(day.isoformat())
+    else:
+        dates.discard(day.isoformat())
+    settings.days_off = sorted(dates)
+    db.commit()
+    return body
+
+
 settings_router.include_router(admin_router)

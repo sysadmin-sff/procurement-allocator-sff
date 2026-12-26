@@ -4,6 +4,7 @@ The backend reads only the constants: it never builds `GanttSettings`, so it
 never touches `.env.gantt` and the amo token.
 """
 
+from typing import NamedTuple
 from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo
 
@@ -47,10 +48,38 @@ class GanttFieldIds(BaseModel):
     dop_concrete_date: int = 783347
     dop_concrete_days: int = 783349
     dop_concrete_comment: int = 783351
+    shift_mount_date: tuple[int, int] = (785451, 785459)
+    shift_mount_days: tuple[int, int] = (785453, 785461)
+    shift_mount_comment: tuple[int, int] = (785455, 785463)
+    shift_concrete_date: tuple[int, int] = (785465, 785471)
+    shift_concrete_days: tuple[int, int] = (785467, 785473)
+    shift_concrete_comment: tuple[int, int] = (785469, 785475)
     materials_status: int = 769259
     mount_status: int = 769263
     concrete_status: int = 769267
     region: int = 531277
+
+
+SHIFT_KINDS = {"shift_mount": "mount", "shift_concrete": "concrete"}
+
+
+class ExtraFields(NamedTuple):
+    date: int
+    days: int
+    crew: int | None
+    comment: int
+
+
+def shift_blocks(f: GanttFieldIds, kind: str) -> list[ExtraFields]:
+    return [
+        ExtraFields(day, days, None, comment)
+        for day, days, comment in zip(
+            getattr(f, kind + "_date"),
+            getattr(f, kind + "_days"),
+            getattr(f, kind + "_comment"),
+            strict=True,
+        )
+    ]
 
 
 def _is_amo_url(url: str) -> bool:

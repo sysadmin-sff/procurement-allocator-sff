@@ -22,7 +22,6 @@ def crm(api_db, monkeypatch):
         mount_days=2,
         concrete_start=date(2027, 1, 5),
         concrete_days=1,
-        dop_comment_1="Extra",
     )
     apply_lead(db, lead, GanttSettings(_env_file=None), [], datetime.now(timezone.utc))
     db.commit()
@@ -30,7 +29,7 @@ def crm(api_db, monkeypatch):
     state = SimpleNamespace(
         path=f"/gantt/works/{work.id}/comments",
         patches=[],
-        values={753239: "A", 770811: "B", 533965: "Finance"},
+        values={753239: "A", 770811: "B", 533965: "Finance", 783317: "Extra"},
         account=32002014,
         accept=True,
     )
@@ -196,3 +195,49 @@ def test_proxy_forwards_session_and_csrf(login, monkeypatch):
     assert client.get(path).json()["mount"] == "M"
     assert client.patch(path, json=changes).status_code == 409
     assert calls == ["GET", "PATCH"]
+
+
+@pytest.mark.parametrize(
+    "kind,seq,day,days,comment",
+    [
+        ("dop_mount", 1, 783313, 783315, 783317),
+        ("dop_mount", 2, 783809, 783811, 783813),
+        ("dop_mount", 3, 783817, 783819, 783821),
+        ("dop_concrete", 0, 783347, 783349, 783351),
+        ("shift_mount", 1, 785451, 785453, 785455),
+        ("shift_mount", 2, 785459, 785461, 785463),
+        ("shift_concrete", 1, 785465, 785467, 785469),
+        ("shift_concrete", 2, 785471, 785473, 785475),
+    ],
+)
+def test_work_comment_roundtrip(login, crm, api_db, kind, seq, day, days, comment):
+    db, _ = api_db
+    crm.values.update({day: 1796126400, days: "2", comment: "Первый"})
+    client = login()
+    assert client.post(crm.path.replace("/comments", "/refresh")).status_code == 200
+    work = db.query(GanttWork).filter_by(kind=kind, seq=seq).one()
+    path = f"/gantt/works/{work.id}/comments"
+    assert client.get(path).json()["work"] == "Первый"
+    change = {"changes": {"work": {"before": "Первый", "after": "Новый"}}}
+    assert login("gantt_viewer").patch(path, json=change).status_code == 403
+    assert client.patch(crm.path, json=change).status_code == 422
+    crm.values[comment] = "Коллега"
+    assert client.patch(path, json=change).status_code == 409
+    assert not crm.patches
+    change["changes"]["work"]["before"] = "Коллега"
+    assert client.patch(path, json=change).json()["work"] == "Новый"
+    assert work.comment == "Новый"
+    assert crm.patches == [[{"field_id": comment, "values": [{"value": "Новый"}]}]]
+    clear = {"changes": {"work": {"before": "Новый", "after": ""}}}
+    assert client.patch(path, json=clear).json()["work"] == ""
+    assert work.comment is None
+    assert crm.patches[-1] == [{"field_id": comment, "values": None}]
+    journal = login("admin").get(f"/gantt/history?lead_id=15&work_id={work.id}").json()
+    assert journal["total"] == 2
+    assert "Новый" not in str(journal) and "Коллега" not in str(journal)
+    del crm.values[day], crm.values[days]
+    assert (
+        client.patch(path, json={"changes": {"work": {"before": "", "after": "late"}}}).status_code
+        == 409
+    )
+    assert len(crm.patches) == 2

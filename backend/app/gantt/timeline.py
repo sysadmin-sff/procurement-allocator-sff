@@ -37,6 +37,7 @@ from app.gantt.models import (
 from app.gantt.rules import norm_text
 from app.gantt.statuses import GroupDef, resolve_group
 from app.gantt.store import FIELD_MISSING_PREFIX
+from app.measurements.models import MeasurementsAmoUser
 
 WEEKDAYS = ("Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс")
 MAIN_KINDS = ("mount", "concrete")
@@ -45,6 +46,8 @@ PLAN_FOR_KIND = {
     "concrete": "concrete",
     "dop_concrete": "concrete",
     "dop_mount": "dop",
+    "shift_mount": "dop",
+    "shift_concrete": "concrete",
 }
 LABEL_SUFFIX = {"mount": "", "concrete": " бетон", "dop_concrete": " доп бетон"}
 
@@ -57,6 +60,7 @@ class TimelineParams:
     crew_ids: list[uuid.UUID] = field(default_factory=list)
     group_ids: list[uuid.UUID] = field(default_factory=list)
     regions: list[str] = field(default_factory=list)
+    responsible_id: int | None = None
     work_type: Literal["all", "main", "dop"] = "all"
     include_hidden: bool = False
 
@@ -73,10 +77,13 @@ class DayOut(BaseModel):
     day: int
     weekday: str
     is_weekend: bool
+    is_day_off: bool
     is_today: bool
 
 
 class BarOut(BaseModel):
+    responsible_id: int | None
+    deal_statuses: tuple[str | None, str | None]
     movable: bool = False
     resizable: bool = False
     move_crew_ids: list[uuid.UUID] = []
@@ -127,7 +134,31 @@ class LegendOut(BaseModel):
     fg: str
 
 
+class ResponsibleOut(BaseModel):
+    id: int
+    name: str
+
+
+def responsible_name(user_id: int | None, name: str | None) -> str:
+    if not user_id:
+        return "Не указан"
+    return name or f"amoCRM №{user_id}"
+
+
+def responsible_options(db: Session, ids: set[int]) -> list[ResponsibleOut]:
+    names = dict(
+        db.execute(
+            select(MeasurementsAmoUser.amo_user_id, MeasurementsAmoUser.name).where(
+                MeasurementsAmoUser.amo_user_id.in_(ids)
+            )
+        ).all()
+    )
+    options = [ResponsibleOut(id=uid, name=responsible_name(uid, names.get(uid))) for uid in ids]
+    return sorted(options, key=lambda o: (o.id == 0, o.name.casefold(), o.id))
+
+
 class TimelineOut(BaseModel):
+    responsibles: list[ResponsibleOut]
     period: PeriodOut
     days: list[DayOut]
     sections: list[SectionOut]
@@ -152,6 +183,10 @@ class ActiveWork:
 
 def work_label(work: GanttWork, deal: GanttDeal) -> str:
     base = deal.deal_number or str(deal.lead_id)
+    if work.kind == "shift_mount":
+        return f"{base} перенос {work.seq}"
+    if work.kind == "shift_concrete":
+        return f"{base} перенос бетон {work.seq}"
     suffix = f" доп {work.seq}" if work.kind == "dop_mount" else LABEL_SUFFIX[work.kind]
     return base + suffix
 
@@ -300,20 +335,21 @@ def load_timeline(db: Session, params: TimelineParams, today: date) -> TimelineO
     crews = db.scalars(select(GanttCrew).order_by(GanttCrew.sort, GanttCrew.name)).all()
     plan_ids = {crew.plan_for: crew.id for crew in crews if crew.kind == "plan"}
 
+    all_active = _active_works(db, groups, plan_ids, track_from)
+    visible_ids = {c.id for c in crews if params.include_hidden or not c.hidden}
+    owners = {
+        item.deal.responsible_user_id or 0 for item in all_active if item.crew_id in visible_ids
+    }
     shown_crews = [
         crew
         for crew in crews
-        if (params.include_hidden or not crew.hidden)
+        if crew.id in visible_ids
         and (not params.section_ids or crew.section_id in params.section_ids)
         and (not params.crew_ids or crew.id in params.crew_ids)
     ]
     shown_ids = {crew.id for crew in shown_crews}
 
-    active = [
-        item
-        for item in _active_works(db, groups, plan_ids, track_from)
-        if item.crew_id in shown_ids
-    ]
+    active = [item for item in all_active if item.crew_id in shown_ids]
     regions = sorted(
         {
             item.deal.region
@@ -323,6 +359,10 @@ def load_timeline(db: Session, params: TimelineParams, today: date) -> TimelineO
             and item.finish >= period_start
         }
     )
+    if params.responsible_id is not None:
+        active = [
+            item for item in active if (item.deal.responsible_user_id or 0) == params.responsible_id
+        ]
     if params.work_type == "main":
         active = [item for item in active if item.work.kind in MAIN_KINDS]
     elif params.work_type == "dop":
@@ -353,6 +393,8 @@ def load_timeline(db: Session, params: TimelineParams, today: date) -> TimelineO
             work, deal = item.work, item.deal
             bars.append(
                 BarOut(
+                    responsible_id=deal.responsible_user_id,
+                    deal_statuses=(deal.mount_status_text, deal.concrete_status_text),
                     work_id=work.id,
                     version=work.updated_at,
                     lead_id=deal.lead_id,
@@ -402,6 +444,7 @@ def load_timeline(db: Session, params: TimelineParams, today: date) -> TimelineO
         )
     )
 
+    days_off = set(settings.days_off) if settings else set()
     days = []
     for index in range((window[1] - window[0]).days + 1):
         day = window[0] + timedelta(days=index)
@@ -411,6 +454,7 @@ def load_timeline(db: Session, params: TimelineParams, today: date) -> TimelineO
                 day=day.day,
                 weekday=WEEKDAYS[day.weekday()],
                 is_weekend=day.weekday() >= 5,
+                is_day_off=day.isoformat() in days_off,
                 is_today=day == today,
             )
         )
@@ -434,6 +478,7 @@ def load_timeline(db: Session, params: TimelineParams, today: date) -> TimelineO
         ],
         show_overlaps=show_overlaps,
         regions=regions,
+        responsibles=responsible_options(db, owners),
         synced_at=poll.last_success_at if poll else None,
         problems_count=problems_count(db, groups),
         track_from=track_from,

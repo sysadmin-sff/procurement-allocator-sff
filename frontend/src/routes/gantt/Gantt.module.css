@@ -272,6 +272,7 @@ a.toolButton {
 }
 
 .dayHead {
+  position: relative;
   height: 38px;
 }
 
@@ -345,6 +346,43 @@ a.toolButton {
   color: #1e40af;
   font-weight: 700;
 }
+
+/* Preserve the blue boundary of today while showing a manually marked day off. */
+.dayBg.dayOff, .dayFoot.dayOff, .dayHead.dayOff {
+  background: var(--color-surface-subtle);
+}
+.dayHead.dayOff.today {
+  color: #1d4ed8;
+  box-shadow: inset 0 -2px #2563eb;
+}
+.dayToggle {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+.dayToggle:focus-visible, .dayToggle:hover:not(:disabled) {
+  outline: 2px solid var(--color-accent);
+  outline-offset: -2px;
+}
+.dayToggle:disabled { cursor: wait; }
+.dayHead.dayOff::after, .dayToggle:not([aria-pressed='true'])::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  right: 0;
+  border-top: 7px solid #64748b;
+  border-left: 7px solid transparent;
+  pointer-events: none;
+}
+.dayToggle::after { opacity: 0; }
+.dayToggle:hover::after, .dayToggle:focus-visible::after { opacity: 1; }
+[data-period='quarter'] .dayHead.dayOff::after { border-width: 4px 0 0 4px; }
+@media print { .dayToggle { display: none; } }
 
 .monthStart {
   border-left: 2px solid var(--color-border);
@@ -626,7 +664,10 @@ a.toolButton {
 }
 
 .statusPill {
-  align-self: flex-start;
+  display: inline-block;
+  box-sizing: border-box;
+  max-width: 100%;
+  vertical-align: middle;
   padding: 2px var(--space-3);
   border-radius: var(--radius-xs);
   font-size: var(--text-sm-alt);
@@ -666,6 +707,8 @@ a.toolButton {
 }
 .comments > div {
   display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
   align-items: center;
   justify-content: space-between;
 }

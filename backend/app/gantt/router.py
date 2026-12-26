@@ -6,7 +6,7 @@ from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel
-from sqlalchemy import select
+from sqlalchemy import Text, func, select
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
@@ -15,8 +15,15 @@ from app.gantt.comments import router as comments_router
 from app.gantt.config import ZONE
 from app.gantt.history_api import history
 from app.gantt.layout import Period
-from app.gantt.models import GanttCrew, GanttDeal, GanttSyncLog, GanttSyncState, GanttWork
-from app.gantt.moves import configure_moves, move_work
+from app.gantt.models import (
+    GanttCrew,
+    GanttDeal,
+    GanttSettingsRow,
+    GanttSyncLog,
+    GanttSyncState,
+    GanttWork,
+)
+from app.gantt.moves import ExtraOption, configure_moves, extra_options, move_work
 from app.gantt.statuses import resolve_group
 from app.gantt.timeline import (
     TimelineOut,
@@ -28,9 +35,10 @@ from app.gantt.timeline import (
     load_timeline,
     missing_amo_fields,
     new_statuses,
+    responsible_name,
     work_label,
 )
-from app.measurements.models import MeasurementsPipelineStatus
+from app.measurements.models import MeasurementsAmoUser, MeasurementsPipelineStatus
 
 router = APIRouter(
     prefix="/gantt",
@@ -50,7 +58,18 @@ class GanttAccessOut(BaseModel):
     access: bool
 
 
+class DealStatusOut(BaseModel):
+    label: str | None
+    bg: str
+    fg: str
+
+
 class WorkCardOut(BaseModel):
+    responsible_name: str
+    mount_status: DealStatusOut
+    concrete_status: DealStatusOut
+    extra_options: list[ExtraOption] | None
+    version: datetime
     work_id: uuid.UUID
     lead_id: int
     label: str
@@ -126,8 +145,13 @@ class GanttStatusOut(BaseModel):
 
 @router.get("/revision")
 def revision(db: Session = Depends(get_db)):
-    poll = db.get(GanttSyncState, "poll")
-    return {"revision": poll.last_success_at if poll else None}
+    poll = select(GanttSyncState.last_success_at).where(GanttSyncState.stream == "poll")
+    stamp, calendar = db.execute(
+        select(poll.scalar_subquery(), func.hashtext(GanttSettingsRow.days_off.cast(Text))).where(
+            GanttSettingsRow.id == 1
+        )
+    ).one()
+    return {"revision": f"{stamp}|{calendar}"}
 
 
 @router.get("/access", response_model=GanttAccessOut)
@@ -144,6 +168,7 @@ def get_timeline(
     crew_id: list[uuid.UUID] = Query(default=[]),
     group_id: list[uuid.UUID] = Query(default=[]),
     region: list[str] = Query(default=[]),
+    responsible_id: int | None = Query(default=None, ge=0),
     work_type: Literal["all", "main", "dop"] = "all",
     include_hidden: bool = False,
     user=Depends(require_gantt_view),
@@ -156,6 +181,7 @@ def get_timeline(
         crew_ids=crew_id,
         group_ids=group_id,
         regions=region,
+        responsible_id=responsible_id,
         work_type=work_type,
         include_hidden=include_hidden,
     )
@@ -168,16 +194,32 @@ router.add_api_route("/works/{work_id}/move", move_work, methods=["POST"])
 
 
 @router.get("/works/{work_id}", response_model=WorkCardOut)
-def get_work(work_id: uuid.UUID, db: Session = Depends(get_db)) -> WorkCardOut:
+def get_work(
+    work_id: uuid.UUID, db: Session = Depends(get_db), user=Depends(require_gantt_view)
+) -> WorkCardOut:
     work = db.get(GanttWork, work_id)
     deal = db.get(GanttDeal, work.lead_id) if work else None
     if work is None or deal is None:
         raise HTTPException(status_code=404, detail="Work not found")
-    group = resolve_group(work.status_text, load_groups(db))
+    groups = load_groups(db)
+
+    def deal_status(label: str | None) -> DealStatusOut:
+        colors = resolve_group(label, groups)
+        return DealStatusOut(label=label, bg=colors.bg, fg=colors.fg)
+
+    group = resolve_group(work.status_text, groups)
     crew = db.get(GanttCrew, work.crew_id) if work.crew_id else None
     stage = db.get(MeasurementsPipelineStatus, (deal.pipeline_id, deal.status_id))
     complete = work.start_date is not None and work.days is not None
+    owner = (
+        db.get(MeasurementsAmoUser, deal.responsible_user_id) if deal.responsible_user_id else None
+    )
     return WorkCardOut(
+        responsible_name=responsible_name(deal.responsible_user_id, owner.name if owner else None),
+        mount_status=deal_status(deal.mount_status_text),
+        concrete_status=deal_status(deal.concrete_status_text),
+        version=work.updated_at,
+        extra_options=extra_options(db, user, work, deal),
         work_id=work.id,
         lead_id=deal.lead_id,
         label=work_label(work, deal),

@@ -1,3 +1,5 @@
+import { useCurrentUser } from '../../auth/AuthContext';
+import { canEditGantt } from './access';
 import { useLiveRefresh } from '../../hooks/useLiveRefresh';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ApiError } from '../../api/client';
@@ -59,11 +61,27 @@ function useKnownOptions(timeline: GanttTimeline | null) {
 
 export function GanttPage() {
   const { view, update } = useGanttUrlState();
+  const editable = canEditGantt(useCurrentUser().role);
+  const [savingDay, setSavingDay] = useState(false);
+  const [dayError, setDayError] = useState<unknown>(null);
   const query = timelineQuery(view);
   const key = JSON.stringify(query);
   const request = useMeasurementsRequest(key, () => ganttApi.timeline(query));
   const timeline = request.data;
   const refresh = request.reload;
+  async function setDayOff(date: string, marked: boolean) {
+    if (savingDay) return;
+    setDayError(null);
+    setSavingDay(true);
+    try {
+      await ganttApi.setDayOff(date, marked);
+      refresh();
+    } catch (error) {
+      setDayError(error);
+    } finally {
+      setSavingDay(false);
+    }
+  }
   useLiveRefresh('gantt', refresh);
   useEffect(() => {
     const timer = window.setInterval(() => {
@@ -115,6 +133,7 @@ export function GanttPage() {
         regions={regionOptions}
         onSearchEnter={scrollToMatch}
       />
+      <ErrorBanner error={dayError} />
       <div ref={gridRef}>
         {timeline == null ? (
           <div className={styles.empty}>Загрузка…</div>
@@ -122,6 +141,8 @@ export function GanttPage() {
           <EmptyState title="Нет бригад" description="Под выбранные фильтры не попала ни одна бригада." />
         ) : (
           <GanttGrid
+            onDayOff={editable ? setDayOff : undefined}
+            dayBusy={savingDay || request.status === 'loading'}
             reload={request.reload}
             timeline={timeline}
             search={view.q}
@@ -133,8 +154,9 @@ export function GanttPage() {
       {selected && (
         <WorkCard
           key={selected.work_id}
+          bar={activeBar ?? selected}
           revision={activeBar
-            ? JSON.stringify([activeBar.version, activeBar.materials_status, activeBar.status])
+            ? JSON.stringify([activeBar.version, activeBar.materials_status, activeBar.status, activeBar.deal_statuses, activeBar.responsible_id])
             : timeline?.synced_at}
           onDraft={markDraft}
           workId={selected.work_id}

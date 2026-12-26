@@ -32,6 +32,10 @@ def ratio(row, a, b, mult=100):
     return rounded(amount(row[a]) * mult / amount(row[b]))
 
 
+def purchase_total(row):
+    return rounded(sum(amount(row.get(k)) for k in "QRS") - amount(row.get("T")))
+
+
 def crm_candidates(source):
     """Keep original accounting values separate from the latest CRM observation."""
     costs = source.get("crm_costs")
@@ -48,16 +52,22 @@ def crm_candidates(source):
         for key in ("V", "X", "AB", "AD")
         if costs.get(key) not in (None, -1)
     }
-    q, r, t = (source.get(k) for k in "QRT")
-    if -1 not in (q, r, t) and any(v is not None for v in (q, r, t)):
-        result["Z"] = rounded(amount(q) + amount(r) - amount(t))
+    purchases = [source.get(k) for k in "QRST"]
+    if -1 not in purchases and any(v is not None for v in purchases):
+        result["Z"] = purchase_total(source)
     return result
 
 
 def accounting_controls(source, edits, key):
-    # snapshot.parse preserves every accounting column, including blank cells.
-    # crm.expand stores its candidates separately and never creates those keys.
-    return key in edits or key in source
+    if key in edits:
+        return True
+    if key not in source:
+        return False
+    # ADR-0108: use the dashboard period and a stable cutoff across year changes.
+    end = edits.get("E", source.get("E"))
+    return (
+        source[key] is not None or not str(source.get("A")).isdigit() or (end or "") < "2026-01-01"
+    )
 
 
 def is_concrete(row):
@@ -95,7 +105,7 @@ def project(record):
     if str(r.get("A")).endswith("_motorized"):
         r["F"] = "Motorized"
     r["concrete"] = is_concrete(r)
-    r["U"] = rounded(sum(amount(r.get(k)) for k in "QRS") - amount(r.get("T")))
+    r["U"] = purchase_total(r)
     r["AG"] = rounded(sum(amount(r.get(k)) for k in ("V", "X", "Z", "AB")))
     r["AI"] = rounded(amount(r.get("L")) - amount(r["AG"]))
     for key, num in zip("HIJ", ["L", "Z", "AB"], strict=True):

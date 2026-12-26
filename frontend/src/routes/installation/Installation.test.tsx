@@ -221,7 +221,7 @@ it('keeps accounting editable and shows CRM differences separately', async () =>
   });
   expect(await screen.findByText('CRM $150')).toBeInTheDocument();
   expect(screen.getByLabelText('Инж. план · Example')).toBeInTheDocument();
-  expect(screen.getByText('ƒ $133')).toHaveAttribute('title', expect.stringContaining('дозакупка'));
+  expect(screen.getByText('ƒ $133')).toHaveAttribute('title', expect.stringContaining('дозакупка + освещение − возврат'));
   expect(screen.queryByLabelText('Монтаж · Example')).toBeNull();
   expect(screen.getByLabelText('Пермит · Example')).toBeInTheDocument();
   fireEvent.click(screen.getByText('Только расхождения расходов'));

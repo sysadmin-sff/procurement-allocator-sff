@@ -431,7 +431,7 @@ def test_month_rollover_in_worker_before_crm_even_if_offline():
             assert len(list(closed_months(date(2026, 12, 1), day))) == hour - 4
 
 
-def test_crm_cost_precedence_and_materials_exclude_lights():
+def test_crm_cost_precedence_and_materials_include_lights():
     from app.installation.crm import expand
     from app.installation.report import project
 
@@ -456,10 +456,10 @@ def test_crm_cost_precedence_and_materials_exclude_lights():
     r = project(dict(id="id:10", source=data, edits={"X": 234}, version=1))
     assert [r[k] for k in ("V", "X", "Z", "AB", "AD")] == [100, 234, 14, 400, 50]
     assert r["U"] == 103.28 and r["AG"] == 748 and r["AI"] == 252
-    assert r["comparison_Z"] == 13.28 and r["comparison_AB"] == 300 and r["comparison_X"] == 200
+    assert r["comparison_Z"] == 103.28 and r["comparison_AB"] == 300 and r["comparison_X"] == 200
     assert "origin_Z" not in r and "origin_X" not in r
     empty = project(dict(id="id:10", source=parts["10"], edits={}, version=1))
-    assert empty["Z"] == 13.28 and empty["origin_Z"] == "formula"
+    assert empty["Z"] == 103.28 and empty["origin_Z"] == "formula"
     imported = project(dict(id="id:10", source={**data, "Z": None}, edits={}, version=1))
     assert imported["Z"] is None and "origin_Z" not in imported
     assert data["Z"] == 14
@@ -496,11 +496,69 @@ def test_crm_missing_and_sentinel_costs_keep_manual_values():
         assert row["Z"] == 88 and "origin_Z" not in row
 
 
-def test_crm_controlled_expense_edit_is_rejected():
+def test_imported_project_with_lighting_and_installation_total():
+    from app.installation.crm import expand
+    from app.installation.report import MONEY
+
+    fields = {
+        "530977": "100",
+        "785225": "100.6",
+        "785227": "200.86",
+        "770803": "1200",
+        "780779": "5000",
+        "780781": "150",
+        "780783": "400",
+        "780785": "50",
+        "756521": "20000",
+    }
+    source = expand({"5": [8740506, 0, 0, fields]})["5"]
+    source.update(dict.fromkeys(MONEY), E="2026-12-23")
+    record = dict(id="id:5", version=1, source=source, edits={})
+    month = report([record], 2026, [None] * 12)["months"][11]
+    stats = month["stats"]
+    assert stats["Z"] == stats["U"] == 5500
+    assert (stats["V"], stats["X"], stats["AB"]) == (100.6, 200.86, 1200)
+    assert stats["AG"] == 7001.46 and stats["AI"] == 12998.54
+
+
+def test_imported_expenses_follow_crm_from_2026():
+    from app.installation.report import MONEY, project
+
+    source = dict.fromkeys(MONEY)
+    source.update(
+        A="5",
+        C="5",
+        E="2026-01-01",
+        L=1000,
+        Q=100,
+        R=12,
+        T=2,
+        crm_costs={"V": 20, "X": 0, "AB": 300, "AD": 50},
+    )
+    record = dict(id="id:5", version=1, source=source, edits={})
+    stats = report([record], 2026, [None] * 12)["months"][0]["stats"]
+    assert [stats[k] for k in MONEY] == [20, 0, 110, 300, 50]
+    assert stats["AG"] == 430 and stats["AI"] == 570
+    row = project(record)
+    assert row["origin_Z"] == "formula" and row["origin_X"] == "crm"
+    assert all(source[k] is None for k in MONEY)
+    source["E"] = "2025-12-31"
+    old = project(record)
+    assert all(old[k] is None for k in MONEY)
+    source.update(E="2026-12-31", V=0, AB=200, T=-1)
+    record["edits"] = {"AD": None}
+    source["crm_costs"]["X"] = 75
+    row = project(record)
+    assert [row[k] for k in MONEY] == [0, 75, None, 200, None]
+
+
+@pytest.mark.parametrize("book", [{}, {"E": "2026-01-01", "AB": None, "Z": None}])
+def test_crm_controlled_expense_edit_is_rejected(book):
     from unittest.mock import Mock
 
     db = Mock()
-    db.scalar.return_value = {"source": {"A": "5", "crm_costs": {"AB": 0}, "Q": 100}, "edits": {}}
+    source = {"A": "5", "crm_costs": {"AB": 0}, "Q": 100, **book}
+    db.scalar.return_value = {"source": source, "edits": {}}
     for field in ["AB", "Z"]:
         with pytest.raises(HTTPException) as exc:
             edit("id:5", Edit(version=1, changes={field: "1"}), db)

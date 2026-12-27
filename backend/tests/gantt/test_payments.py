@@ -16,7 +16,8 @@ def sync(db, lead):
     db.commit()
 
 
-def test_schedule(api_db, login):
+@pytest.mark.parametrize("role", ["admin", "superadmin"])
+def test_schedule(api_db, login, role):
     db, _ = api_db
     lead = make_lead(
         1,
@@ -51,7 +52,8 @@ def test_schedule(api_db, login):
     sync(db, make_lead(2, concrete_start=DAY))
     sync(db, make_lead(3, dop_date_1=DAY, mount_days=2))
     client = login("admin")
-    db.get(User, api_db[1][-1]).email = OWNER_EMAIL
+    if role == "superadmin":
+        db.get(User, api_db[1][-1]).email = OWNER_EMAIL
     db.commit()
     first, second = client.get(PATH).json()
     assert first["amounts"] == {"1": "1,500.50", "2": "0.00", "3": "24.32"}
@@ -119,7 +121,7 @@ def test_archive_paid_and_lost(api_db, login):
     )
 
 
-@pytest.mark.parametrize("role", ["employee", "project_manager", "admin", "gantt_viewer"])
+@pytest.mark.parametrize("role", ["employee", "project_manager", "accountant", "gantt_viewer"])
 def test_private(login, role):
     client = login(role)
     assert client.get(PATH).status_code == 403

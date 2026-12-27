@@ -5,6 +5,7 @@ import { useCurrentUser } from '../../auth/AuthContext';
 import { ErrorBanner } from '../../components/ErrorBanner';
 import { useLiveRefresh } from '../../hooks/useLiveRefresh';
 import { useMeasurementsRequest } from '../measurements/useMeasurementsRequest';
+import { canAccessPayments } from './access';
 import g from './Gantt.module.css';
 import s from './Payments.module.css';
 
@@ -38,7 +39,7 @@ function day(value: string | null) {
 
 export function PaymentsPage() {
   const { role } = useCurrentUser();
-  return role === 'superadmin' ? <Schedule /> : <Navigate to="/gantt" replace />;
+  return canAccessPayments(role) ? <Schedule /> : <Navigate to="/gantt" replace />;
 }
 
 function Schedule() {

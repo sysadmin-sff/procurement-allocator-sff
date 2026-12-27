@@ -1,5 +1,5 @@
 import type { AppModule, CurrentUser } from '../api/types';
-import { canEditGantt, canViewGanttHistory } from '../routes/gantt/access';
+import { canAccessPayments, canEditGantt, canViewGanttHistory } from '../routes/gantt/access';
 
 type Page = { to: string; label: string; active: boolean };
 type Section = { id: AppModule; label: string; to: string; icon: string; pages: Page[] };
@@ -43,7 +43,7 @@ export function navigation(user: CurrentUser, pathname: string, search: string) 
       icon: 'M3 4v16h18 M7 6h7m-4 5h9m-5 5h6',
       pages: [
         page('/gantt', 'График'),
-        ...(user.role === 'superadmin' ? [page('/gantt/payments', 'Расписание оплат')] : []),
+        ...(canAccessPayments(user.role) ? [page('/gantt/payments', 'Расписание оплат')] : []),
         page('/gantt/problems', 'Проблемы'),
         ...(canEditGantt(user.role) ? [page('/gantt/crews', 'Бригады')] : []),
         ...(canViewGanttHistory(user.role) ? [page('/gantt/history', 'История')] : []),

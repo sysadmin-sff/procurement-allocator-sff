@@ -60,8 +60,8 @@ describe('AppLayout — Гант', () => {
     expect(!!screen.queryByRole('link', { name: 'Закупки' })).toBe(role === 'employee');
   });
 
-  it('shows payments to the owner', () => {
-    renderLayout('/gantt', { ...employee, role: 'superadmin', modules: ['gantt'] });
+  it.each(['admin', 'superadmin'] as const)('shows payments to %s', (role) => {
+    renderLayout('/gantt', { ...employee, role, modules: ['gantt'] });
     expect(screen.getByRole('link', { name: 'Расписание оплат' })).toHaveAttribute('href', '/gantt/payments');
   });
 

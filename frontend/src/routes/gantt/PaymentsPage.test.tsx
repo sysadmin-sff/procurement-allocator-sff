@@ -18,7 +18,7 @@ it('keeps amounts read-only and saves the method of a single payment', async () 
     { ...row, notes: { ...row.notes, method2: 'Wire' } },
   ]);
   const patch = vi.spyOn(http, 'patch').mockResolvedValue(undefined);
-  render(<AuthContext.Provider value={{ id:'x', role:'superadmin', name:'Test', email:'x@example.org' }}>
+  render(<AuthContext.Provider value={{ id:'x', role:'admin', name:'Test', email:'x@example.org' }}>
     <PaymentsPage />
   </AuthContext.Provider>);
   expect(await screen.findByText('$1,200.00')).toBeInTheDocument();

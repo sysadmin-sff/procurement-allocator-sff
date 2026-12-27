@@ -8,13 +8,13 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.auth.dependencies import require_role
 from app.core.database import get_db
+from app.gantt.access import require_gantt_admin
 from app.gantt.config import LEAD_URL_TEMPLATE, PIPELINE_IDS, ZONE
 from app.gantt.models import GanttDeal, GanttWork
 from app.gantt.timeline import finish_of, responsible_options
 
-router = APIRouter(prefix="/payments", dependencies=[Depends(require_role("superadmin"))])
+router = APIRouter(prefix="/payments", dependencies=[Depends(require_gantt_admin)])
 
 
 class Edit(BaseModel):

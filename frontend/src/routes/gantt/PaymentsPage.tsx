@@ -6,24 +6,11 @@ import { ErrorBanner } from '../../components/ErrorBanner';
 import { useLiveRefresh } from '../../hooks/useLiveRefresh';
 import { useMeasurementsRequest } from '../measurements/useMeasurementsRequest';
 import { canAccessPayments } from './access';
+import { PaymentMethodPicker } from './PaymentMethodPicker';
 import './payment-dashboard.css';
 
 const path = '/gantt/payments';
 const slots = ['1', '2', '3', '4', '5'];
-const methods = [
-  'Check',
-  'Zelle',
-  'Stripe',
-  'Synchrony',
-  'ACH',
-  'Wire',
-  'PayPal',
-  'Cash',
-  'Чек',
-  'Кредитная карта',
-  'Наличные',
-  'Финансирование',
-];
 const labels = {
   paid: 'Оплачено',
   waiting: 'Ожидаем',
@@ -168,27 +155,12 @@ function Schedule() {
   }
   function picker(row: Deal, p: Payment) {
     return (
-      <span className="methodPick">
-        <span aria-hidden="true">{p.method || 'Уточнить'}</span>
-        <select
-          aria-label={'Способ оплаты ' + p.slot + ' · ' + row.number}
-          disabled={busy}
-          value={p.method}
-          onChange={(e) => {
-            const value =
-              e.target.value === '__custom__'
-                ? window.prompt('Способ оплаты', p.method)
-                : e.target.value;
-            if (value !== null) save(row, 'method' + p.slot, p.method, value.trim());
-          }}
-        >
-          <option value="">Уточнить</option>
-          {[...new Set([...methods, p.method].filter(Boolean))].map((m) => (
-            <option key={m}>{m}</option>
-          ))}
-          <option value="__custom__">Другой…</option>
-        </select>
-      </span>
+      <PaymentMethodPicker
+        label={'Способ оплаты ' + p.slot + ' · ' + row.number}
+        value={p.method}
+        disabled={busy}
+        onChange={(value) => save(row, 'method' + p.slot, p.method, value)}
+      />
     );
   }
   function matrixRow(row: Deal) {

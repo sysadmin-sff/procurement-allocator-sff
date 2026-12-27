@@ -68,7 +68,8 @@ it('keeps CRM amounts read-only and updates one payment method', async () => {
   expect(screen.getByRole('button', { name: /Оплата №2/ }).parentElement).toHaveClass('mark');
   expect(screen.getByRole('button', { name: /Оплата №1/ }).parentElement).not.toHaveClass('mark');
   expect(screen.queryByRole('spinbutton')).toBeNull();
-  await user.selectOptions(screen.getByLabelText('Способ оплаты 2 · #4672'), 'Wire');
+  await user.click(screen.getByLabelText('Способ оплаты 2 · #4672'));
+  await user.click(screen.getByRole('option', { name: 'Wire' }));
   expect(patch).toHaveBeenCalledWith('/gantt/payments/15', {
     field: 'method2',
     before: '',
@@ -92,4 +93,41 @@ it('uses server periods, PM, archive and paid filters in both views', async () =
   );
   await user.click(screen.getByText('Платежи'));
   expect(screen.getByRole('table')).toHaveTextContent('Оплата №1 (аванс)');
+});
+
+it('searches, cancels, clears and adds custom methods from the keyboard', async () => {
+  const user = userEvent.setup();
+  const patch = vi.spyOn(http, 'patch').mockResolvedValue(undefined);
+  open('admin');
+  const trigger = await screen.findByLabelText('Способ оплаты 1 · #4672');
+  await user.click(trigger);
+  expect(screen.getByRole('option', { name: 'ACH' })).toHaveAttribute('aria-selected', 'true');
+  await user.keyboard('wi{Escape}');
+  expect(trigger).toHaveFocus();
+  expect(patch).not.toHaveBeenCalled();
+  await user.keyboard('{ArrowDown}Мой банк{Enter}');
+  expect(patch).toHaveBeenCalledWith('/gantt/payments/15', {
+    field: 'method1',
+    before: 'ACH',
+    after: 'Мой банк',
+  });
+  await waitFor(() => expect(trigger).toBeEnabled());
+  await user.click(trigger);
+  await user.click(screen.getByRole('option', { name: 'Уточнить' }));
+  expect(patch).toHaveBeenLastCalledWith('/gantt/payments/15', {
+    field: 'method1',
+    before: 'ACH',
+    after: '',
+  });
+});
+
+it('closes on outside click in the payments ledger without saving', async () => {
+  const user = userEvent.setup();
+  const patch = vi.spyOn(http, 'patch').mockResolvedValue(undefined);
+  open('superadmin');
+  await user.click(await screen.findByText('Платежи'));
+  await user.click(screen.getByLabelText('Способ оплаты 2 · #4672'));
+  await user.click(screen.getByText('График оплат'));
+  expect(screen.queryByRole('listbox')).toBeNull();
+  expect(patch).not.toHaveBeenCalled();
 });

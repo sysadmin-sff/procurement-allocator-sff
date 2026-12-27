@@ -24,6 +24,7 @@ from app.gantt.models import (
     GanttWork,
 )
 from app.gantt.moves import ExtraOption, configure_moves, extra_options, move_work
+from app.gantt.payments import router as payments_router
 from app.gantt.statuses import resolve_group
 from app.gantt.timeline import (
     TimelineOut,
@@ -47,6 +48,7 @@ router = APIRouter(
 )
 
 
+router.include_router(payments_router)
 router.add_api_route("/history", history, methods=["GET"])
 
 

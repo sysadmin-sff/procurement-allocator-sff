@@ -1,3 +1,4 @@
+import { PaymentsPage } from './routes/gantt/PaymentsPage';
 import { HistoryPage } from './routes/gantt/HistoryPage';
 import { Installation } from './routes/installation/Installation';
 import { Route, Routes } from 'react-router-dom';
@@ -71,6 +72,7 @@ function App() {
         </Route>
         <Route element={<ModuleRoute section="gantt" />}>
           <Route path="/gantt" element={<GanttPage />} />
+          <Route path="/gantt/payments" element={<PaymentsPage />} />
           <Route path="/gantt/history" element={<HistoryPage />} />
           <Route path="/gantt/problems" element={<GanttProblemsPage />} />
           <Route path="/gantt/crews" element={<GanttSettingsPage key="crews" crewsOnly />} />

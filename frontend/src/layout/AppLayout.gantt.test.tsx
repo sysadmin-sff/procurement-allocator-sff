@@ -55,16 +55,23 @@ describe('AppLayout — Гант', () => {
     expect(screen.getByRole('link', { name: 'График' })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Проблемы' })).toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'Бригады' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Расписание оплат' })).not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'Настройки' })).not.toBeInTheDocument();
     expect(!!screen.queryByRole('link', { name: 'Закупки' })).toBe(role === 'employee');
   });
 
-  it('shows only the three Gantt tabs for a project manager', async () => {
+  it('shows payments to the owner', () => {
+    renderLayout('/gantt', { ...employee, role: 'superadmin', modules: ['gantt'] });
+    expect(screen.getByRole('link', { name: 'Расписание оплат' })).toHaveAttribute('href', '/gantt/payments');
+  });
+
+  it('shows the Gantt tabs for a project manager', async () => {
     renderLayout('/gantt', { ...employee, role: 'project_manager', modules: ['gantt'] });
     expect(screen.queryByRole('link', { name: 'Закупки' })).not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'Замеры' })).not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'Настройки' })).not.toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Бригады' })).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Расписание оплат' })).not.toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Проблемы' })).toBeInTheDocument();
     await screen.findByRole('link', { name: 'Гант' });
     const subnav = screen.getByRole('navigation', { name: 'Гант' });

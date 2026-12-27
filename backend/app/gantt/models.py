@@ -61,6 +61,9 @@ class GanttDeal(Base):
     mount_status_text: Mapped[str | None] = mapped_column(String(255))
     concrete_status_enum_id: Mapped[int | None] = mapped_column(BigInteger)
     concrete_status_text: Mapped[str | None] = mapped_column(String(255))
+    payment_amounts: Mapped[dict[str, str] | None] = mapped_column(JSONB)
+    payment_statuses: Mapped[dict[str, str] | None] = mapped_column(JSONB)
+    payment_notes: Mapped[dict[str, str] | None] = mapped_column(JSONB)
     raw: Mapped[Any | None] = mapped_column(JSONB)
     """Only the gantt fields of `custom_fields_values`, for diagnostics."""
     amo_updated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

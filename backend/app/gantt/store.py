@@ -23,6 +23,7 @@ from app.gantt.models import (
     GanttStatusValue,
     GanttWork,
 )
+from app.gantt.payment_fields import payment_fields
 from app.gantt.rules import WorkDraft, build_works, decode_html, extract_deal, norm_text
 
 MOUNT_SECTION = "mount"
@@ -296,6 +297,7 @@ def apply_lead(
     deal.mount_status_text = clip(snapshot.mount_status)
     deal.concrete_status_enum_id = snapshot.concrete_status_enum_id
     deal.concrete_status_text = clip(snapshot.concrete_status)
+    deal.payment_amounts, deal.payment_statuses = payment_fields(lead)
     wanted = _gantt_field_ids(fields)
     deal.raw = [
         value

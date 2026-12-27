@@ -16,6 +16,8 @@ const labels = {
   unset: 'Не оплачено', unknown: 'Проверить статус',
 };
 interface Deal {
+  archived: boolean;
+  fully_paid: boolean;
   responsible_id: number;
   responsible: string;
   statuses: Partial<Record<number, keyof typeof labels>>;
@@ -47,12 +49,15 @@ function Schedule() {
   const [edit, setEdit] = useState<{ id: number; field: Field; value: string } | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<unknown>(null);
+  const [showArchive, setShowArchive] = useState(false);
+  const [showPaid, setShowPaid] = useState(false);
   const [owner, setOwner] = useState('');
   const [status, setStatus] = useState('');
   const owners = [...new Map(request.data?.map(row => [row.responsible_id, row.responsible]))]
     .sort((a, b) => a[1].localeCompare(b[1], 'ru'));
   const search = query.trim().toLowerCase();
   const rows = (request.data ?? []).filter(row =>
+    (showArchive || !row.archived) && (showPaid || !row.fully_paid) &&
     (!owner || String(row.responsible_id) === owner) &&
     (!status || Object.values(row.statuses).some(value =>
       value === status || (status === 'unpaid' && value === 'unset'))) &&
@@ -123,7 +128,7 @@ function Schedule() {
           <option value="waiting">Ожидаем оплату</option>
           <option value="unpaid">Не оплачено</option>
           <option value="unset">Без статуса в CRM</option>
-          <option value="paid">Оплачено</option>
+          <option value="paid">Есть оплаченный чек</option>
         </select>
         <input type="search" className={s.search} aria-label="Поиск сделок"
           placeholder="Сделка или комментарий" value={query} disabled={!!edit}
@@ -131,7 +136,17 @@ function Schedule() {
         <button className={g.toolButton} disabled={!!edit || request.status === 'loading'}
           onClick={request.reload}>Обновить</button>
       </div>
-      <div className={s.hint}>Сначала ожидаемые оплаты, затем неоплаченные. В каждой группе ближе к началу — сделки с ближайшими датами работ. Суммы и статусы оплат из amoCRM.</div>
+      <div className={g.toolbarLine}>
+        <button className={s.toggle} aria-pressed={showArchive} disabled={!!edit}
+          onClick={() => { setShowArchive(!showArchive); setLimit(50); }}>
+          {showArchive ? 'Скрыть сделки до 2026 года' : 'Показать сделки до 2026 года'}
+        </button>
+        <button className={s.toggle} aria-pressed={showPaid} disabled={!!edit}
+          onClick={() => { setShowPaid(!showPaid); setLimit(50); }}>
+          {showPaid ? 'Скрыть полностью оплаченные' : 'Показать полностью оплаченные'}
+        </button>
+        <span className={s.hint}>Сначала ожидаемые оплаты, затем неоплаченные. Суммы и статусы из amoCRM.</span>
+      </div>
     </section>
     <datalist id="payment-methods">
       {['Stripe', 'ACH', 'Wire', 'Чек', 'Кредитная карта', 'Наличные', 'Финансирование'].map(m =>
@@ -140,7 +155,7 @@ function Schedule() {
     <ErrorBanner error={request.error} />
     {request.status === 'loading' && !request.data && <p>Загружаем расписание…</p>}
     {request.status === 'ready' && !rows.length && <p>
-      {search || owner || status ? 'Сделки не найдены.' : 'Здесь появятся сделки с датой бетона или монтажа.'}
+      {request.data.length ? 'Сделки не найдены.' : 'Здесь появятся сделки с датой бетона или монтажа.'}
     </p>}
     {!!rows.length && <div className={s.scroll}>
       <table className={s.table} aria-label="Расписание оплат">

@@ -26,6 +26,7 @@ class Edit(BaseModel):
 
 SCHEDULED = (
     GanttDeal.deleted_at.is_(None),
+    GanttDeal.status_id.is_distinct_from(143),  # Closed and lost in amoCRM.
     GanttDeal.pipeline_id.in_(PIPELINE_IDS),
     GanttWork.removed_at.is_(None),
     GanttWork.kind.in_(("mount", "concrete")),
@@ -69,6 +70,8 @@ def schedule(db: Session = Depends(get_db)):
             )
         row = rows[lead_id]
         row[work.kind] = work.start_date
+        last_day = finish_of(work) if work.days else work.start_date
+        row["archived"] = row.get("archived", True) and last_day.year < 2026
         if work.days:
             row["end"] = max(row["end"] or work.start_date, finish_of(work))
         else:
@@ -80,11 +83,16 @@ def schedule(db: Session = Depends(get_db)):
     }
     for row in rows.values():
         row["responsible"] = names[row["responsible_id"]]
+        row["fully_paid"] = bool(row["amounts"]) and all(
+            row["statuses"].get(slot) == "paid" for slot in row["amounts"]
+        )
     today = datetime.now(ZONE).date()
 
     def priority(row):
         states = row["statuses"].values()
         group = 0 if "waiting" in states else 1 if {"unpaid", "unset"}.intersection(states) else 2
+        if row["fully_paid"]:
+            group = 3
         distance = min(
             abs((day - today).days) for day in (row["mount"], row["concrete"], row["end"]) if day
         )

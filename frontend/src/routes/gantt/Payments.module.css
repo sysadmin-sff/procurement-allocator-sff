@@ -77,6 +77,22 @@
   border: none;
 }
 .form button:first-child { font-weight: 700; }
+.toggle {
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  padding: 6px 10px;
+  background: var(--color-surface);
+  color: var(--color-accent);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.toggle:hover:enabled, .toggle[aria-pressed="true"] {
+  background: var(--color-accent);
+  border-color: var(--color-accent);
+  color: white;
+}
+.toggle:disabled { cursor: default; opacity: .6; }
 .filter {
   padding: 7px;
   max-width: 220px;

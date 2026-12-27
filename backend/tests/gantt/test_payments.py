@@ -57,6 +57,8 @@ def test_schedule(api_db, login):
     assert first["amounts"] == {"1": "1,500.50", "2": "0.00", "3": "24.32"}
     assert first["statuses"] == {"1": "paid", "2": "paid", "3": "unset"}
     assert first["responsible_id"] == 123
+    assert not first["fully_paid"] and not first["archived"]
+    assert not second["fully_paid"]
     assert first["notes"] == {}
     assert first["mount"] == "2026-12-16"
     assert first["concrete"] == "2026-12-15"
@@ -89,6 +91,32 @@ def test_schedule(api_db, login):
     assert restored["notes"] == notes
     assert restored["amounts"] == {}
     assert restored["mount"] == "2026-12-15"
+
+
+def test_archive_paid_and_lost(api_db, login):
+    db, users = api_db
+    client = login("admin")
+    db.get(User, users[-1]).email = OWNER_EMAIL
+    old = date(2025, 12, 31)
+    paid = make_lead(1, mount_plan=old, status_id=142)
+    paid["custom_fields_values"].extend(
+        [
+            {"field_id": 533651, "values": [{"value": "100"}]},
+            {"field_id": 533653, "values": [{"enum_id": 390521}]},
+        ]
+    )
+    sync(db, paid)
+    sync(db, make_lead(2, concrete_start=old, mount_plan=DAY))
+    sync(db, make_lead(3, mount_plan=old, mount_days=2))
+    sync(db, make_lead(4, mount_plan=DAY, status_id=143))
+    rows = client.get(PATH).json()
+    assert {r["lead_id"] for r in rows} == {1, 2, 3}
+    assert rows[-1]["lead_id"] == 1 and rows[-1]["fully_paid"]
+    assert [r["lead_id"] for r in rows if r["archived"]] == [1]
+    assert (
+        client.patch(PATH + "/4", json={"field": "comment", "before": "", "after": "x"}).status_code
+        == 404
+    )
 
 
 @pytest.mark.parametrize("role", ["employee", "project_manager", "admin", "gantt_viewer"])

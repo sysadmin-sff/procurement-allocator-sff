@@ -38,3 +38,33 @@ it('keeps amounts read-only and saves the method of a single payment', async () 
   expect(await screen.findByText('Wire')).toBeInTheDocument();
   expect(screen.getByText('ACH')).toBeInTheDocument();
 });
+
+it('reveals older and fully paid deals independently before pagination', async () => {
+  const user = userEvent.setup();
+  const deal = {
+    notes: {}, amounts: { 1: '1.00' }, responsible_id: 1, responsible: 'Анна',
+    statuses: { 1: 'paid' }, fully_paid: true, archived: false,
+  };
+  vi.spyOn(http, 'get').mockResolvedValue([
+    ...Array.from({ length: 51 }, (_, i) => ({ ...deal, lead_id: i, number: 'Paid' + i })),
+    { ...deal, lead_id: 100, number: 'Old', archived: true, fully_paid: false },
+    { ...deal, lead_id: 101, number: 'Both', archived: true },
+    { ...deal, lead_id: 102, number: 'Current', fully_paid: false },
+  ]);
+  render(<AuthContext.Provider value={{ id:'x', role:'superadmin', name:'Test', email:'x@example.org' }}>
+    <PaymentsPage />
+  </AuthContext.Provider>);
+  expect(await screen.findByText('Current')).toBeInTheDocument();
+  expect(screen.queryByText('Paid0')).toBeNull();
+  expect(screen.queryByText('Old')).toBeNull();
+  await user.click(screen.getByText('Показать сделки до 2026 года'));
+  expect(screen.getByText('Old')).toBeInTheDocument();
+  expect(screen.queryByText('Both')).toBeNull();
+  await user.click(screen.getByText('Показать полностью оплаченные'));
+  expect(screen.getByText('Paid0')).toBeInTheDocument();
+  await user.click(screen.getByText('Показать ещё'));
+  expect(screen.getByText('Both')).toBeInTheDocument();
+  await user.click(screen.getByText('Скрыть полностью оплаченные'));
+  expect(screen.queryByText('Both')).toBeNull();
+  expect(screen.getByText('Old')).toBeInTheDocument();
+});

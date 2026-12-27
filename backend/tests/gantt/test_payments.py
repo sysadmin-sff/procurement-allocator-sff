@@ -179,3 +179,31 @@ def test_periods_by_work_date_and_reconciliation(db):
         ]
         == "$150"
     )
+
+
+@pytest.mark.parametrize("slot,fid", [("4", 533957), ("5", 533961)])
+def test_real_balance_after_first_three_payments(db, slot, fid):
+    for lead_id, value in enumerate(["0", "-1", "25.01"], start=1):
+        lead = make_lead(lead_id, mount_plan=DAY)
+        for amount_id, status_id, enum in [
+            (533651, 533653, 390521),
+            (533849, 533899, 390619),
+            (533951, 533955, 390647),
+        ]:
+            lead["custom_fields_values"].extend(
+                [
+                    {"field_id": amount_id, "values": [{"value": "100"}]},
+                    {"field_id": status_id, "values": [{"enum_id": enum}]},
+                ]
+            )
+        lead["custom_fields_values"].append({"field_id": fid, "values": [{"value": value}]})
+        sync(db, lead)
+    rows = schedule(db)
+    current = report(rows, DAY, tab="all")
+    assert [r["lead_id"] for r in current["rows"]] == [3]
+    assert current["totals"]["remaining"] == "$25.01"
+    assert current["signals"]["unset"] == "$25.01"
+    assert current["cards"][0]["open"] == "$25.01"
+    assert len(report(rows, DAY, tab="all", include_paid=True)["rows"]) == 3
+    assert report(rows, DAY, tab="review")["rows"][0]["negative_slots"] == [slot]
+    assert [r["lead_id"] for r in report(rows, DAY, tab="unset")["rows"]] == [3]

@@ -10,10 +10,11 @@ afterEach(() => vi.restoreAllMocks());
 const row = {
   lead_id: 15,
   number: '#4672',
-  concrete: null,
+  concrete: '2026-12-10',
   mount: '2026-12-14',
   start: '2026-12-14',
   end: '2026-12-23',
+  negative_slots: [],
   label: 'Частично',
   responsible: 'Анна',
   anchor: '2026-12-23',
@@ -50,8 +51,8 @@ const fixture = {
   totals: row,
 };
 
-function open(role: 'admin' | 'superadmin') {
-  const get = vi.spyOn(http, 'get').mockResolvedValue(fixture);
+function open(role: 'admin' | 'superadmin', data = fixture) {
+  const get = vi.spyOn(http, 'get').mockResolvedValue(data);
   render(
     <AuthContext.Provider value={{ id: 'x', role, name: 'Test', email: 'x@example.org' }}>
       <PaymentsPage />
@@ -65,8 +66,8 @@ it('keeps CRM amounts read-only and updates one payment method', async () => {
   const patch = vi.spyOn(http, 'patch').mockResolvedValue(undefined);
   open('admin');
   await screen.findByText('#4672');
-  expect(screen.getByRole('button', { name: /Оплата №2/ }).parentElement).toHaveClass('mark');
-  expect(screen.getByRole('button', { name: /Оплата №1/ }).parentElement).not.toHaveClass('mark');
+  expect(screen.getByRole('group', { name: /Оплата №2/ }).parentElement).toHaveClass('mark');
+  expect(screen.getByRole('group', { name: /Оплата №1/ }).parentElement).not.toHaveClass('mark');
   expect(screen.queryByRole('spinbutton')).toBeNull();
   await user.click(screen.getByLabelText('Способ оплаты 2 · #4672'));
   await user.click(screen.getByRole('option', { name: 'Wire' }));
@@ -130,4 +131,35 @@ it('closes on outside click in the payments ledger without saving', async () => 
   await user.click(screen.getByText('График оплат'));
   expect(screen.queryByRole('listbox')).toBeNull();
   expect(patch).not.toHaveBeenCalled();
+});
+
+it('opens amoCRM on the left and reserves details for the comment on the right', async () => {
+  const user = userEvent.setup();
+  const show = vi.fn();
+  const get = open('admin');
+  const link = await screen.findByRole('link', { name: /#4672/ });
+  const dialog = document.querySelector('dialog')!;
+  dialog.showModal = show;
+  expect(link).toHaveAttribute('href', row.url);
+  expect(link).toHaveAttribute('target', '_blank');
+  expect(get).toHaveBeenCalledWith('/gantt/payments/dashboard?tab=all&period=0');
+  expect(screen.getByTitle(row.concrete)).toHaveTextContent('10 дек');
+  expect(screen.getByTitle(row.mount)).toHaveTextContent('14 дек');
+  await user.click(screen.getByRole('group', { name: /Оплата №1/ }));
+  await user.click(screen.getByTitle('Сумма пяти этапов по amoCRM'));
+  expect(show).not.toHaveBeenCalled();
+  await user.click(screen.getByRole('button', { name: 'Комментарий · #4672' }));
+  expect(show).toHaveBeenCalledOnce();
+});
+
+it('fits fifty deals per page', async () => {
+  const user = userEvent.setup();
+  open('admin', {
+    ...fixture,
+    rows: Array.from({ length: 51 }, (_, i) => ({ ...row, lead_id: i + 1, number: '#' + (i + 1) })),
+  });
+  expect(await screen.findByText('#50')).toBeInTheDocument();
+  expect(screen.queryByText('#51')).toBeNull();
+  await user.click(screen.getByText('Далее'));
+  expect(screen.getByText('#51')).toBeInTheDocument();
 });

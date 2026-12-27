@@ -220,7 +220,7 @@
 #sfcp .matrix .check.doubt{background:light-dark(#fff0d7,#482f14);color:var(--gold)}
 #sfcp .matrix .check.delay{background:light-dark(#ffebe8,#461f24);color:var(--red)}
 #sfcp .matrix .check.mark{box-shadow:inset 0 0 0 1.6px var(--green)}
-#sfcp .matrix .check:hover:not(.nocheck){box-shadow:inset 0 0 0 2px var(--green)}
+
 #sfcp .matrix .minihead{display:none}
 #sfcp .mg .tail{border-top:1px solid var(--line);padding:8px 13px}
 #sfcp .mg .tail button{font-size:13px}
@@ -462,3 +462,11 @@
 #sfcp .matrix .check button.methodPick {border:1px solid transparent;border-radius:6px;padding-inline:6px;color:#18483e}
 #sfcp .matrix .check button.methodPick[aria-expanded=true] {background:white;border-color:var(--green)}
 #sfcp .matrix .check button.methodPick[aria-expanded=true]::after {transform:rotate(225deg);margin-top:3px}
+
+#sfcp a.dnum {display:flex; color:var(--green); text-decoration:none; font-weight:650; align-self:stretch; justify-content:center}
+#sfcp a.dnum:hover {text-decoration:underline}
+#sfcp .ledger .dmemo {max-width:220px; white-space:normal; text-align:left; justify-content:start}
+#sfcp .matrix .mhead > div:nth-child(4) {overflow-wrap:normal}
+@container(max-width:640px) {
+  #sfcp .tiles[data-period-active="false"] .tile:first-child {grid-column:1/-1}
+}

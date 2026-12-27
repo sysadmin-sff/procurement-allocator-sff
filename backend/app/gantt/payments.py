@@ -12,7 +12,7 @@ from app.core.database import get_db
 from app.gantt.access import require_gantt_admin
 from app.gantt.config import LEAD_URL_TEMPLATE, PIPELINE_IDS, ZONE
 from app.gantt.models import GanttDeal, GanttSyncState, GanttWork
-from app.gantt.payment_report import Sort, Tab, report
+from app.gantt.payment_report import Sort, Tab, positive_slots, report
 from app.gantt.timeline import finish_of, responsible_options
 
 router = APIRouter(prefix="/payments", dependencies=[Depends(require_gantt_admin)])
@@ -96,13 +96,14 @@ def schedule(db: Session = Depends(get_db)):
             max(d for d in (row["mount"], row["concrete"], row["end"]) if d).year < 2026
         )
         row["responsible"] = names[row["responsible_id"]]
-        row["fully_paid"] = bool(row["amounts"]) and all(
-            row["statuses"].get(slot) == "paid" for slot in row["amounts"]
+        slots = positive_slots(row["amounts"])
+        row["fully_paid"] = bool(slots) and all(
+            row["statuses"].get(slot) == "paid" for slot in slots
         )
     today = datetime.now(ZONE).date()
 
     def priority(row):
-        states = row["statuses"].values()
+        states = [row["statuses"].get(slot) for slot in positive_slots(row["amounts"])]
         group = 0 if "waiting" in states else 1 if {"unpaid", "unset"}.intersection(states) else 2
         if row["fully_paid"]:
             group = 3
@@ -118,7 +119,7 @@ def schedule(db: Session = Depends(get_db)):
 def dashboard(
     db: Session = Depends(get_db),
     period: int = Query(0, ge=0, le=2),
-    tab: Tab = "open",
+    tab: Tab = "all",
     owner: int | None = None,
     sort: Sort = "period",
     start: date | None = None,

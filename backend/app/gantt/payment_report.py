@@ -33,6 +33,10 @@ def formatted(values):
     return {key: money(value) for key, value in values.items()}
 
 
+def positive_slots(amounts):
+    return {slot for slot, value in (amounts or {}).items() if Decimal(value.replace(",", "")) > 0}
+
+
 def report(
     rows,
     today: date,
@@ -66,9 +70,14 @@ def report(
         anchor = row["end"] or first
         in_period = ranges[period][1] <= anchor <= ranges[period][2]
         payments = []
+        negative_slots = []
         total = paid = waiting = selected = 0
         for slot, raw in sorted((row["amounts"] or {}).items()):
             amount = Decimal(raw.replace(",", ""))
+            if amount <= 0:
+                if amount < 0:
+                    negative_slots.append(slot)
+                continue
             state = row["statuses"].get(slot, "unknown")
             total += amount
             if state == "paid":
@@ -103,7 +112,12 @@ def report(
         remaining = total - paid
         budget = Decimal(row["budget"]) if row.get("budget") else None
         mismatch = budget is not None and total != budget
-        review = mismatch or not payments or "unknown" in row["statuses"].values()
+        review = (
+            mismatch
+            or not payments
+            or bool(negative_slots)
+            or any(p["state"] == "unknown" for p in payments)
+        )
         if review:
             reviews += 1
         if not payments:
@@ -115,7 +129,7 @@ def report(
                 cards[i]["paid"] += paid
                 cards[i]["other"] += remaining - waiting
         if tab == "all":
-            if row["fully_paid"] and not include_paid:
+            if not payments or (remaining == 0 and not include_paid):
                 continue
         elif tab == "review":
             if not review:
@@ -144,7 +158,13 @@ def report(
             else "Не оплачено"
         )
         key = {
-            "period": (row["fully_paid"], not waiting, abs((anchor - today).days)),
+            "period": (
+                remaining == 0,
+                not waiting,
+                min(
+                    abs((d - today).days) for d in (row["mount"], row["concrete"], row["end"]) if d
+                ),
+            ),
             "start": first,
             "balance": -remaining,
             "deal": row["number"].lstrip("#").zfill(20),
@@ -163,6 +183,7 @@ def report(
                 comment=notes.get("comment", ""),
                 label=label,
                 payments=payments,
+                negative_slots=negative_slots,
                 budget=money(budget) if budget else None,
                 mismatch=mismatch,
                 total=money(total),

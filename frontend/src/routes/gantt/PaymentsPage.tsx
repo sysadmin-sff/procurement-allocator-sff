@@ -60,6 +60,7 @@ interface Deal extends Balance {
   share: number;
   budget: string | null;
   mismatch: boolean;
+  negative_slots: string[];
 }
 interface Card {
   title: string;
@@ -98,7 +99,7 @@ export function PaymentsPage() {
 }
 
 function Schedule() {
-  const [filters, setFilters] = useState<Record<string, string>>({ tab: 'open', period: '0' });
+  const [filters, setFilters] = useState<Record<string, string>>({ tab: 'all', period: '0' });
   const [mode, setMode] = useState<'deals' | 'ledger'>('deals');
   const [page, setPage] = useState(0);
   const [full, setFull] = useState(false);
@@ -116,6 +117,7 @@ function Schedule() {
   const tab = filters.tab as Tab;
   const period = Number(filters.period);
   const card = data?.cards[period];
+  const periodActive = ['open', 'paid', 'expected', 'other'].includes(tab);
   const metric =
     tab === 'all' || tab === 'open' ? 'Остаток' : tab === 'review' ? 'По графику' : tabs[tab];
   const modal = !!detail || custom || explain;
@@ -164,13 +166,12 @@ function Schedule() {
     );
   }
   function matrixRow(row: Deal) {
-    const open = () => setDetail(row);
     return (
       <div className="mr" key={row.lead_id}>
-        <button className="dnum" onClick={open}>
+        <a className="dnum" href={row.url} target="_blank" rel="noreferrer" title="Открыть в amoCRM">
           <b>{row.number}</b>
           <small>{row.responsible}</small>
-        </button>
+        </a>
         <div className="dstate">
           <span
             className={
@@ -181,13 +182,13 @@ function Schedule() {
             {row.label}
           </span>
         </div>
-        <div className="dstart" title={row.start}>
-          <small className="minihead">Старт </small>
-          {day(row.start)}
+        <div className="dstart" title={row.concrete || 'Дата бетона не назначена'}>
+          <small className="minihead">Бетон </small>
+          {day(row.concrete)}
         </div>
-        <div className="dend" title={row.end || 'Для периода взят старт'}>
-          <small className="minihead">Финиш </small>
-          {day(row.end)}
+        <div className="dend" title={row.mount || 'Дата монтажа не назначена'}>
+          <small className="minihead">Монтаж </small>
+          {day(row.mount)}
         </div>
         <div className="cheqs">
           {slots.map((slot) => {
@@ -195,15 +196,15 @@ function Schedule() {
             const head = <span className="minihead">№{slot}</span>;
             return p ? (
               <div key={slot} className={'check ' + colors[p.state] + (p.hit ? ' mark' : '')}>
-                <button
+                <div
+                  role="group"
                   className="payInfo"
-                  onClick={open}
                   aria-label={paymentLabel(slot) + ' · ' + p.amount + ' · ' + labels[p.state]}
                 >
                   {head}
                   <strong>{p.amount}</strong>
                   <span>{labels[p.state]}</span>
-                </button>
+                </div>
                 {picker(row, p)}
               </div>
             ) : (
@@ -213,7 +214,7 @@ function Schedule() {
             );
           })}
         </div>
-        <button className="dealbalance" onClick={open} title="Сумма пяти этапов по amoCRM">
+        <div className="dealbalance" title="Сумма пяти этапов по amoCRM">
           <span className="balpair balprice">
             Сумма <strong>{row.total}</strong>
           </span>
@@ -230,16 +231,19 @@ function Schedule() {
             Остаток <strong>{row.remaining}</strong>
           </span>
           {row.mismatch && <span className="balalert">Сверить бюджет</span>}
-        </button>
+        </div>
         <div className="periodFigure active">
           <small className="minihead">{metric}</small>
           <strong>{row.selected}</strong>
         </div>
-        <button className="dmemo" onClick={open} title={row.comment}>
+        <button
+          className="dmemo"
+          onClick={() => setDetail(row)}
+          aria-label={'Комментарий · ' + row.number}
+          title={row.comment}
+        >
           <span className="one">{row.comment || 'Добавить комментарий'}</span>
-          <small className="two">
-            {row.end ? 'Финиш' : 'Старт'} · {day(row.anchor)}
-          </small>
+          <small className="two">Окончание · {day(row.end)}</small>
         </button>
       </div>
     );
@@ -249,7 +253,7 @@ function Schedule() {
     row.payments.filter((p) => p.hit || tab === 'all').map((p) => ({ row, p })),
   );
   const count = mode === 'deals' ? rows.length : ledger.length;
-  const size = mode === 'deals' ? 4 : 10;
+  const size = 50;
   const pages = Math.max(1, Math.ceil(count / size));
   const current = Math.min(page, pages - 1);
   function visible<T>(items: T[]) {
@@ -311,12 +315,12 @@ function Schedule() {
             {data.sync_error && (
               <p className="red">Синхронизация amoCRM не подтверждена. Показан последний снимок.</p>
             )}
-            <div className="tiles">
+            <div className="tiles" data-period-active={periodActive}>
               {data.cards.map((c, i) => (
                 <button
                   key={i}
-                  className={'tile' + (period === i ? ' chosen' : '')}
-                  aria-pressed={period === i}
+                  className={'tile' + (periodActive && period === i ? ' chosen' : '')}
+                  aria-pressed={periodActive && period === i}
                   onClick={() => selectPeriod(i)}
                 >
                   <span className="between">
@@ -339,7 +343,8 @@ function Schedule() {
             </div>
             <div className="between caption">
               <span>
-                Период по финишу работ, если его нет — по старту. Суммы за всё время по этим сделкам.
+                Период определяет дата окончания работ. Если её нет, берём первую дату бетона или
+                монтажа.
               </span>
               <button className="clear" onClick={() => setExplain(true)}>
                 Как считаем
@@ -351,7 +356,7 @@ function Schedule() {
                   key={t}
                   className={tab === t ? 'on' : ''}
                   aria-pressed={tab === t}
-                  onClick={() => filter({ tab: tab === t ? 'open' : t })}
+                  onClick={() => filter({ tab: tab === t ? 'all' : t })}
                 >
                   <span>
                     <span className="small">{tabs[t]} · все даты</span>
@@ -418,8 +423,7 @@ function Schedule() {
                 <div className="hrow">
                   <span className="markbox" />
                   <b>
-                    {metric} ·{' '}
-                    {['open', 'paid', 'expected', 'other'].includes(tab) ? range(card) : 'Все даты'}
+                    {metric} · {periodActive ? range(card) : 'Все даты'}
                   </b>
                   <strong className="green">{data.totals.selected}</strong>
                 </div>
@@ -431,7 +435,7 @@ function Schedule() {
                       onChange={(e) => filter({ sort: e.target.value })}
                     >
                       <option value="period">По периоду</option>
-                      <option value="start">По старту</option>
+                      <option value="start">По началу работ</option>
                       <option value="balance">По остатку</option>
                       <option value="deal">По номеру</option>
                     </select>
@@ -462,8 +466,8 @@ function Schedule() {
                   <div className="mr mhead">
                     <div>Сделка / PM</div>
                     <div>Статус</div>
-                    <div>Старт</div>
-                    <div>Финиш</div>
+                    <div>Бетон</div>
+                    <div>Монтаж</div>
                     <div className="cheqs">
                       {slots.map((n) => (
                         <div key={n}>
@@ -483,30 +487,48 @@ function Schedule() {
                   <table>
                     <thead>
                       <tr>
-                        {['Сделка', 'PM', 'Этап', 'Дата работ', 'Сумма', 'Статус', 'Способ'].map(
-                          (h) => (
-                            <th key={h}>{h}</th>
-                          ),
-                        )}
+                        {[
+                          'Сделка',
+                          'PM',
+                          'Этап',
+                          'Бетон',
+                          'Монтаж',
+                          'Сумма',
+                          'Статус',
+                          'Способ',
+                          'Комментарий',
+                        ].map((h) => (
+                          <th key={h}>{h}</th>
+                        ))}
                       </tr>
                     </thead>
                     <tbody>
                       {visible(ledger).map(({ row, p }) => (
                         <tr key={row.lead_id + '-' + p.slot}>
                           <td>
-                            <button className="clear" onClick={() => setDetail(row)}>
+                            <a className="dnum" href={row.url} target="_blank" rel="noreferrer">
                               {row.number}
-                            </button>
+                            </a>
                           </td>
                           <td>{row.responsible}</td>
                           <td>{paymentLabel(p.slot)}</td>
-                          <td>{day(row.anchor)}</td>
+                          <td>{day(row.concrete)}</td>
+                          <td>{day(row.mount)}</td>
                           <td>
                             <b>{p.amount}</b>
                           </td>
                           <td>{labels[p.state]}</td>
                           <td className="matrix">
                             <div className="check">{picker(row, p)}</div>
+                          </td>
+                          <td>
+                            <button
+                              className="clear dmemo"
+                              onClick={() => setDetail(row)}
+                              title={row.comment}
+                            >
+                              {row.comment || 'Добавить комментарий'}
+                            </button>
                           </td>
                         </tr>
                       ))}
@@ -559,8 +581,8 @@ function Schedule() {
               </div>
             </section>
             <p className="small">
-              Рамкой выделены чеки, вошедшие в выбранную сумму. Нажмите на сделку для подробностей. Без
-              сумм в amoCRM · {data.missing}.
+              Рамкой выделены чеки, вошедшие в выбранную сумму. Номер открывает amoCRM, комментарий —
+              карточку сделки. Без сумм в amoCRM · {data.missing}.
             </p>
           </>
         )}
@@ -625,15 +647,18 @@ function Schedule() {
           <div className="blk">
             <p>
               Неделя идёт с понедельника по воскресенье по Флориде. Если в amoCRM нет даты окончания
-              проекта, берём расчётный финиш Ганта. Если он неизвестен, используем старт.
+              проекта, берём окончание бетона для работ только по бетону или расчётную дату окончания из
+              Ганта. Если она неизвестна, используем первую дату работ. В колонке «Монтаж» показана
+              фактическая дата, пока её нет — плановая.
             </p>
             <p>
               «Ожидаем оплату» включает только этот статус в amoCRM. Остальные открытые чеки показаны
               отдельно. Даты денежных переводов неизвестны.
             </p>
             <p>
-              Баланс основан на сумме пяти чеков. «На сверку» показывает сделки без сумм, с неизвестным
-              статусом или расхождением с бюджетом amoCRM.
+              В основном списке видны сделки с остатком по любому из пяти чеков. Нули и отрицательные
+              суммы не учитываются. В разделе «На сверку» видны сделки без сумм, с отрицательными
+              значениями, неизвестным статусом или расхождением с бюджетом amoCRM.
             </p>
             <p>
               Фильтр PM и архив меняют весь экран. Поиск ограничивает только таблицу. Показатели за все
@@ -662,12 +687,18 @@ function Schedule() {
               </a>
             </div>
             <span>
-              Бетон · {detail.concrete || '—'}　Монтаж · {detail.mount || '—'}　Финиш ·{' '}
+              Бетон · {detail.concrete || '—'}　Монтаж · {detail.mount || '—'}　Окончание ·{' '}
               {detail.end || '—'}
             </span>
             <div className={detail.mismatch ? 'gold' : ''}>
               Бюджет amoCRM · {detail.budget || '—'}　По графику · {detail.total}
             </div>
+            {!!detail.negative_slots.length && (
+              <p className="gold">
+                Проверьте отрицательные суммы в amoCRM по чекам №{detail.negative_slots.join(', №')}.
+                Они исключены из расчёта.
+              </p>
+            )}
             {detail.payments.map((p) => (
               <div key={p.slot} className="between line">
                 <b>{paymentLabel(p.slot)}</b>

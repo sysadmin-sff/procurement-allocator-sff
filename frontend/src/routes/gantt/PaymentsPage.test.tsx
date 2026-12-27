@@ -7,64 +7,89 @@ import { PaymentsPage } from './PaymentsPage';
 
 afterEach(() => vi.restoreAllMocks());
 
-it('keeps amounts read-only and saves the method of a single payment', async () => {
+const row = {
+  lead_id: 15,
+  number: '#4672',
+  concrete: null,
+  mount: '2026-12-14',
+  start: '2026-12-14',
+  end: '2026-12-23',
+  label: 'Частично',
+  responsible: 'Анна',
+  anchor: '2026-12-23',
+  url: 'https://example.com',
+  comment: 'Контроль после монтажа',
+  payments: [
+    { slot: '1', amount: '$2,500', state: 'paid', method: 'ACH', hit: false },
+    { slot: '2', amount: '$11,329', state: 'waiting', method: '', hit: true },
+  ],
+  total: '$13,829',
+  paid: '$2,500',
+  remaining: '$11,329',
+  share: 18.1,
+  selected: '$11,329',
+  budget: '$13,829',
+};
+const fixture = {
+  today: '2026-12-23',
+  synced: '2026-12-23T16:30:00Z',
+  owners: [[1, 'Анна']],
+  cards: ['Эта неделя', 'Следующая неделя', 'Декабрь'].map((title) => ({
+    title,
+    start: '2026-12-21',
+    end: '2026-12-27',
+    open: '$112,050',
+    wait: '$25,405',
+    other: '$86,645',
+    paid: '$210,369',
+  })),
+  signals: { wait: '$19,000', unpaid: '$22,000', unset: '$106,000' },
+  reviews: 6,
+  missing: 1,
+  rows: [row],
+  totals: row,
+};
+
+function open(role: 'admin' | 'superadmin') {
+  const get = vi.spyOn(http, 'get').mockResolvedValue(fixture);
+  render(
+    <AuthContext.Provider value={{ id: 'x', role, name: 'Test', email: 'x@example.org' }}>
+      <PaymentsPage />
+    </AuthContext.Provider>,
+  );
+  return get;
+}
+
+it('keeps CRM amounts read-only and updates one payment method', async () => {
   const user = userEvent.setup();
-  const row = {
-    lead_id: 15, number: '4672', concrete: null, mount: '2026-12-14', end: null,
-    responsible_id: 7, responsible: 'Анна', statuses: { 1: 'paid', 2: 'unset' },
-    notes: { method1: 'ACH' }, amounts: { 1: '0.00', 2: '1,200.00' },
-  };
-  vi.spyOn(http, 'get').mockResolvedValueOnce([row]).mockResolvedValue([
-    { ...row, notes: { ...row.notes, method2: 'Wire' } },
-  ]);
   const patch = vi.spyOn(http, 'patch').mockResolvedValue(undefined);
-  render(<AuthContext.Provider value={{ id:'x', role:'admin', name:'Test', email:'x@example.org' }}>
-    <PaymentsPage />
-  </AuthContext.Provider>);
-  expect(await screen.findByText('$1,200.00')).toBeInTheDocument();
-  expect(screen.getByText('Без статуса в CRM', { selector: 'small' })).toBeInTheDocument();
-  await user.selectOptions(screen.getByLabelText('Ответственный'), '7');
-  await user.selectOptions(screen.getByLabelText('Статус оплаты'), 'waiting');
-  expect(screen.getByText('Сделки не найдены.')).toBeInTheDocument();
-  await user.selectOptions(screen.getByLabelText('Статус оплаты'), 'unpaid');
-  expect(screen.getByText('$0.00')).toBeInTheDocument();
-  expect(screen.queryByRole('textbox')).toBeNull();
-  await user.click(screen.getByRole('button', { name: 'Способ оплаты 2 · 4672' }));
-  await user.type(screen.getByRole('combobox', { name: 'Способ оплаты 2 · 4672' }), 'Wire');
-  await user.click(screen.getByText('Сохранить'));
-  await waitFor(() => expect(patch).toHaveBeenCalledWith('/gantt/payments/15', {
-    field: 'method2', before: '', after: 'Wire',
-  }));
-  expect(await screen.findByText('Wire')).toBeInTheDocument();
-  expect(screen.getByText('ACH')).toBeInTheDocument();
+  open('admin');
+  await screen.findByText('#4672');
+  expect(screen.getByRole('button', { name: /Оплата №2/ }).parentElement).toHaveClass('mark');
+  expect(screen.getByRole('button', { name: /Оплата №1/ }).parentElement).not.toHaveClass('mark');
+  expect(screen.queryByRole('spinbutton')).toBeNull();
+  await user.selectOptions(screen.getByLabelText('Способ оплаты 2 · #4672'), 'Wire');
+  expect(patch).toHaveBeenCalledWith('/gantt/payments/15', {
+    field: 'method2',
+    before: '',
+    after: 'Wire',
+  });
 });
 
-it('reveals older and fully paid deals independently before pagination', async () => {
+it('uses server periods, PM, archive and paid filters in both views', async () => {
   const user = userEvent.setup();
-  const deal = {
-    notes: {}, amounts: { 1: '1.00' }, responsible_id: 1, responsible: 'Анна',
-    statuses: { 1: 'paid' }, fully_paid: true, archived: false,
-  };
-  vi.spyOn(http, 'get').mockResolvedValue([
-    ...Array.from({ length: 51 }, (_, i) => ({ ...deal, lead_id: i, number: 'Paid' + i })),
-    { ...deal, lead_id: 100, number: 'Old', archived: true, fully_paid: false },
-    { ...deal, lead_id: 101, number: 'Both', archived: true },
-    { ...deal, lead_id: 102, number: 'Current', fully_paid: false },
-  ]);
-  render(<AuthContext.Provider value={{ id:'x', role:'superadmin', name:'Test', email:'x@example.org' }}>
-    <PaymentsPage />
-  </AuthContext.Provider>);
-  expect(await screen.findByText('Current')).toBeInTheDocument();
-  expect(screen.queryByText('Paid0')).toBeNull();
-  expect(screen.queryByText('Old')).toBeNull();
-  await user.click(screen.getByText('Показать сделки до 2026 года'));
-  expect(screen.getByText('Old')).toBeInTheDocument();
-  expect(screen.queryByText('Both')).toBeNull();
+  const get = open('superadmin');
+  await user.click(await screen.findByText('Следующая неделя'));
+  await waitFor(() => expect(get).toHaveBeenLastCalledWith(expect.stringContaining('period=1')));
+  await user.selectOptions(screen.getByLabelText('Ответственный'), '1');
+  await user.click(screen.getByText('Показать до 2026 года'));
+  await user.click(screen.getByText('Все сделки'));
   await user.click(screen.getByText('Показать полностью оплаченные'));
-  expect(screen.getByText('Paid0')).toBeInTheDocument();
-  await user.click(screen.getByText('Показать ещё'));
-  expect(screen.getByText('Both')).toBeInTheDocument();
-  await user.click(screen.getByText('Скрыть полностью оплаченные'));
-  expect(screen.queryByText('Both')).toBeNull();
-  expect(screen.getByText('Old')).toBeInTheDocument();
+  await waitFor(() =>
+    expect(get).toHaveBeenLastCalledWith(
+      expect.stringContaining('tab=all&period=1&owner=1&archive=true&include_paid=true'),
+    ),
+  );
+  await user.click(screen.getByText('Платежи'));
+  expect(screen.getByRole('table')).toHaveTextContent('Оплата №1 (аванс)');
 });

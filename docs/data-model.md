@@ -611,9 +611,9 @@ erDiagram
     GanttStatusGroup ||--o{ GanttStatusGroupMember : "CASCADE"
 
     GanttDeal {
-        jsonb payment_statuses "ADR-0111, paid, waiting, unpaid, unset или unknown по номерам 1–3"
-        jsonb payment_amounts "ADR-0110, суммы по номерам 1–3, NULL до синхронизации"
-        jsonb payment_notes "локальные comment, method1, method2, method3"
+        jsonb payment_statuses "ADR-0111, paid, waiting, unpaid, unset или unknown по номерам 1–5"
+        jsonb payment_amounts "ADR-0113, суммы 1–5, budget, finish и concrete_end в ISO, NULL до синхронизации"
+        jsonb payment_notes "локальные comment и method1–method5"
         bigint responsible_user_id "текущий ответственный amoCRM, nullable"
         bigint lead_id PK
         string deal_number

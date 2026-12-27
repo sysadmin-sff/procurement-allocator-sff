@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Navigate } from 'react-router-dom';
 import { http } from '../../api/client';
 import { useCurrentUser } from '../../auth/AuthContext';
@@ -6,36 +6,104 @@ import { ErrorBanner } from '../../components/ErrorBanner';
 import { useLiveRefresh } from '../../hooks/useLiveRefresh';
 import { useMeasurementsRequest } from '../measurements/useMeasurementsRequest';
 import { canAccessPayments } from './access';
-import g from './Gantt.module.css';
-import s from './Payments.module.css';
+import './payment-dashboard.css';
 
 const path = '/gantt/payments';
-const slots = [1, 2, 3] as const;
-type Field = 'comment' | 'method1' | 'method2' | 'method3';
+const slots = ['1', '2', '3', '4', '5'];
+const methods = [
+  'Check',
+  'Zelle',
+  'Stripe',
+  'Synchrony',
+  'ACH',
+  'Wire',
+  'PayPal',
+  'Cash',
+  'Чек',
+  'Кредитная карта',
+  'Наличные',
+  'Финансирование',
+];
 const labels = {
-  paid: 'Оплачено', waiting: 'Ожидаем оплату', unpaid: 'Не оплачено',
-  unset: 'Не оплачено', unknown: 'Проверить статус',
+  paid: 'Оплачено',
+  waiting: 'Ожидаем',
+  unpaid: 'Не оплачено',
+  unset: 'Без статуса',
+  unknown: 'Уточнить',
 };
-interface Deal {
-  archived: boolean;
-  fully_paid: boolean;
-  responsible_id: number;
-  responsible: string;
-  statuses: Partial<Record<number, keyof typeof labels>>;
+const colors = { paid: 'settled', waiting: 'sent', unpaid: 'delay', unset: 'doubt', unknown: 'later' };
+const tabs = {
+  all: 'Все сделки',
+  open: 'Остаток периода',
+  expected: 'Ожидаем',
+  other: 'Без подтверждения',
+  paid: 'Оплачено',
+  wait: 'Ожидаем оплату',
+  unpaid: 'Не оплачено',
+  unset: 'Без статуса',
+  review: 'На сверку',
+};
+type Tab = keyof typeof tabs;
+interface Payment {
+  slot: string;
+  amount: string;
+  hit: boolean;
+  state: keyof typeof labels;
+  method: string;
+}
+interface Balance {
+  total: string;
+  paid: string;
+  remaining: string;
+  selected: string;
+}
+interface Deal extends Balance {
   lead_id: number;
   number: string;
-  name: string | null;
   url: string;
-  concrete: string | null;
-  mount: string | null;
+  responsible: string;
+  label: string;
+  start: string;
   end: string | null;
-  amounts: Record<number, string> | null;
-  notes: Partial<Record<Field, string>>;
+  mount: string | null;
+  concrete: string | null;
+  anchor: string;
+  payments: Payment[];
+  comment: string;
+  share: number;
+  budget: string | null;
+  mismatch: boolean;
 }
-
-function day(value: string | null) {
-  return value ? value.split('-').reverse().join('.') : '—';
+interface Card {
+  title: string;
+  start: string;
+  end: string;
+  open: string;
+  wait: string;
+  paid: string;
+  other: string;
 }
+interface Dashboard {
+  today: string;
+  synced: string | null;
+  sync_error: boolean;
+  missing: number;
+  owners: [number, string][];
+  cards: Card[];
+  signals: { wait: string; unpaid: string; unset: string };
+  reviews: number;
+  rows: Deal[];
+  totals: Balance;
+}
+const day = (value: string | null) =>
+  value
+    ? new Date(value + 'T12:00:00Z')
+        .toLocaleDateString('ru-RU', { day: 'numeric', month: 'short', timeZone: 'UTC' })
+        .replace(/\.$/, '')
+    : '—';
+const range = (c: Card) => day(c.start) + ' – ' + day(c.end);
+const paymentLabel = (slot: string) => 'Оплата №' + slot + (slot === '1' ? ' (аванс)' : '');
+const selectClass = (active: boolean) => (active ? 'selected' : 'clear');
 
 export function PaymentsPage() {
   const { role } = useCurrentUser();
@@ -43,143 +111,614 @@ export function PaymentsPage() {
 }
 
 function Schedule() {
-  const request = useMeasurementsRequest(path, () => http.get<Deal[]>(path));
-  useLiveRefresh('gantt', request.reload);
-  const [query, setQuery] = useState('');
-  const [limit, setLimit] = useState(50);
-  const [edit, setEdit] = useState<{ id: number; field: Field; value: string } | null>(null);
-  const [saving, setSaving] = useState(false);
+  const [filters, setFilters] = useState<Record<string, string>>({ tab: 'open', period: '0' });
+  const [mode, setMode] = useState<'deals' | 'ledger'>('deals');
+  const [page, setPage] = useState(0);
+  const [full, setFull] = useState(false);
+  const [detail, setDetail] = useState<Deal | null>(null);
+  const [custom, setCustom] = useState(false);
+  const [explain, setExplain] = useState(false);
   const [error, setError] = useState<unknown>(null);
-  const [showArchive, setShowArchive] = useState(false);
-  const [showPaid, setShowPaid] = useState(false);
-  const [owner, setOwner] = useState('');
-  const [status, setStatus] = useState('');
-  const owners = [...new Map(request.data?.map(row => [row.responsible_id, row.responsible]))]
-    .sort((a, b) => a[1].localeCompare(b[1], 'ru'));
-  const search = query.trim().toLowerCase();
-  const rows = (request.data ?? []).filter(row =>
-    (showArchive || !row.archived) && (showPaid || !row.fully_paid) &&
-    (!owner || String(row.responsible_id) === owner) &&
-    (!status || Object.values(row.statuses).some(value =>
-      value === status || (status === 'unpaid' && value === 'unset'))) &&
-    [row.number, row.name, row.notes.comment].some(text => text?.toLowerCase().includes(search)));
-
-  function cancel() {
-    setEdit(null);
+  const [saving, setSaving] = useState(false);
+  const dialog = useRef<HTMLDialogElement>(null);
+  const key = new URLSearchParams(filters).toString();
+  const request = useMeasurementsRequest(key, () => http.get<Dashboard>(path + '/dashboard?' + key));
+  useLiveRefresh('gantt', request.reload);
+  const data = request.data;
+  const busy = request.status === 'loading' || saving;
+  const tab = filters.tab as Tab;
+  const period = Number(filters.period);
+  const card = data?.cards[period];
+  const metric =
+    tab === 'all' || tab === 'open' ? 'Остаток' : tab === 'review' ? 'По графику' : tabs[tab];
+  const modal = !!detail || custom || explain;
+  useEffect(() => {
+    if (modal) dialog.current?.showModal();
+    else if (dialog.current?.open) dialog.current.close();
+  }, [modal]);
+  function close() {
+    setDetail(null);
+    setCustom(false);
+    setExplain(false);
     setError(null);
   }
-
-  function cell(row: Deal, field: Field) {
-    const before = row.notes[field] ?? '';
-    const comment = field === 'comment';
-    const label = (comment ? 'Статус' : 'Способ оплаты ' + field.slice(-1)) + ' · ' + row.number;
-    if (edit?.id !== row.lead_id || edit.field !== field) {
-      return <button className={s.cell} disabled={!!edit || request.status !== 'ready'}
-        aria-label={label} onClick={() => setEdit({ id: row.lead_id, field, value: before })}>
-        {before || <span>{comment ? '+ Комментарий' : '+ Способ'}</span>}
-      </button>;
-    }
-    const input = {
-      'aria-label': label, autoFocus: true, disabled: saving, value: edit.value,
-      onChange: (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) =>
-        setEdit({ ...edit, value: e.target.value }),
-    };
-    return <form data-editing className={s.form} onKeyDown={e => {
-      if (e.key === 'Escape' && !saving) cancel();
-    }} onSubmit={async e => {
-      e.preventDefault();
-      if (saving) return;
-      const after = edit.value.trim();
-      if (before === after) return cancel();
-      setSaving(true);
-      try {
-        await http.patch<void>(path + '/' + row.lead_id, { field, before, after });
-        cancel();
-        request.reload();
-      } catch (err) {
-        setError(err);
-      } finally {
-        setSaving(false);
-      }
-    }}>
-      {comment ? <textarea {...input} rows={4} maxLength={4000} /> :
-        <input {...input} list="payment-methods" maxLength={80} />}
-      <div>
-        <button disabled={saving}>{saving ? 'Сохраняю…' : 'Сохранить'}</button>
-        <button type="button" disabled={saving} onClick={cancel}>Отмена</button>
-      </div>
-      <ErrorBanner error={error} conflictMessage="Поле уже изменили. Скопируйте текст, отмените правку и обновите таблицу." />
-    </form>;
+  function filter(change: Record<string, string>) {
+    setPage(0);
+    setFilters((prev) =>
+      Object.fromEntries(Object.entries({ ...prev, ...change }).filter(([, v]) => v !== '')),
+    );
   }
-
-  return <main className={g.page}>
-    <section className={g.toolbar}>
-      <div className={g.toolbarLine}>
-        <h1 className={g.title}>Расписание оплат</h1>
-        {request.data && <span className={g.titleMeta}>Сделок · {rows.length}</span>}
-        <div className={g.spacer} />
-        <select className={s.filter} disabled={!!edit} aria-label="Ответственный" value={owner}
-          onChange={e => { setOwner(e.target.value); setLimit(50); }}>
-          <option value="">Все ответственные</option>
-          {owners.map(([id, name]) => <option key={id} value={id}>{name}</option>)}
+  function selectPeriod(index: number) {
+    filter({ period: String(index), tab: ['paid', 'expected', 'other'].includes(tab) ? tab : 'open' });
+  }
+  async function save(row: Deal, field: string, before: string, after: string) {
+    if (saving) return;
+    if (before === after) return close();
+    setSaving(true);
+    setError(null);
+    try {
+      await http.patch<void>(path + '/' + row.lead_id, { field, before, after });
+      close();
+      request.reload();
+    } catch (err) {
+      setError(err);
+    } finally {
+      setSaving(false);
+    }
+  }
+  function picker(row: Deal, p: Payment) {
+    return (
+      <span className="methodPick">
+        <span aria-hidden="true">{p.method || 'Уточнить'}</span>
+        <select
+          aria-label={'Способ оплаты ' + p.slot + ' · ' + row.number}
+          disabled={busy}
+          value={p.method}
+          onChange={(e) => {
+            const value =
+              e.target.value === '__custom__'
+                ? window.prompt('Способ оплаты', p.method)
+                : e.target.value;
+            if (value !== null) save(row, 'method' + p.slot, p.method, value.trim());
+          }}
+        >
+          <option value="">Уточнить</option>
+          {[...new Set([...methods, p.method].filter(Boolean))].map((m) => (
+            <option key={m}>{m}</option>
+          ))}
+          <option value="__custom__">Другой…</option>
         </select>
-        <select className={s.filter} disabled={!!edit} aria-label="Статус оплаты" value={status}
-          onChange={e => { setStatus(e.target.value); setLimit(50); }}>
-          <option value="">Все статусы оплат</option>
-          <option value="waiting">Ожидаем оплату</option>
-          <option value="unpaid">Не оплачено</option>
-          <option value="unset">Без статуса в CRM</option>
-          <option value="paid">Есть оплаченный чек</option>
-        </select>
-        <input type="search" className={s.search} aria-label="Поиск сделок"
-          placeholder="Сделка или комментарий" value={query} disabled={!!edit}
-          onChange={e => { setQuery(e.target.value); setLimit(50); }} />
-        <button className={g.toolButton} disabled={!!edit || request.status === 'loading'}
-          onClick={request.reload}>Обновить</button>
-      </div>
-      <div className={g.toolbarLine}>
-        <button className={s.toggle} aria-pressed={showArchive} disabled={!!edit}
-          onClick={() => { setShowArchive(!showArchive); setLimit(50); }}>
-          {showArchive ? 'Скрыть сделки до 2026 года' : 'Показать сделки до 2026 года'}
+      </span>
+    );
+  }
+  function matrixRow(row: Deal) {
+    const open = () => setDetail(row);
+    return (
+      <div className="mr" key={row.lead_id}>
+        <button className="dnum" onClick={open}>
+          <b>{row.number}</b>
+          <small>{row.responsible}</small>
         </button>
-        <button className={s.toggle} aria-pressed={showPaid} disabled={!!edit}
-          onClick={() => { setShowPaid(!showPaid); setLimit(50); }}>
-          {showPaid ? 'Скрыть полностью оплаченные' : 'Показать полностью оплаченные'}
+        <div className="dstate">
+          <span
+            className={
+              'badge ' +
+              (row.label === 'Оплачено' ? 'green' : row.label === 'Ожидаем' ? 'blue' : 'gold')
+            }
+          >
+            {row.label}
+          </span>
+        </div>
+        <div className="dstart" title={row.start}>
+          <small className="minihead">Старт </small>
+          {day(row.start)}
+        </div>
+        <div className="dend" title={row.end || 'Для периода взят старт'}>
+          <small className="minihead">Финиш </small>
+          {day(row.end)}
+        </div>
+        <div className="cheqs">
+          {slots.map((slot) => {
+            const p = row.payments.find((item) => item.slot === slot);
+            const head = <span className="minihead">№{slot}</span>;
+            return p ? (
+              <div key={slot} className={'check ' + colors[p.state] + (p.hit ? ' mark' : '')}>
+                <button
+                  className="payInfo"
+                  onClick={open}
+                  aria-label={paymentLabel(slot) + ' · ' + p.amount + ' · ' + labels[p.state]}
+                >
+                  {head}
+                  <strong>{p.amount}</strong>
+                  <span>{labels[p.state]}</span>
+                </button>
+                {picker(row, p)}
+              </div>
+            ) : (
+              <div key={slot} className="check nocheck">
+                {head}—
+              </div>
+            );
+          })}
+        </div>
+        <button className="dealbalance" onClick={open} title="Сумма пяти этапов по amoCRM">
+          <span className="balpair balprice">
+            Сумма <strong>{row.total}</strong>
+          </span>
+          <span className="balpair balpaid">
+            Оплачено <strong>{row.paid}</strong>
+          </span>
+          <span className="balmeter">
+            <span className="baltrack">
+              <span style={{ width: row.share + '%' }} />
+            </span>
+            <span className="balpercent">{row.share}%</span>
+          </span>
+          <span className="balpair balrest">
+            Остаток <strong>{row.remaining}</strong>
+          </span>
+          {row.mismatch && <span className="balalert">Сверить бюджет</span>}
         </button>
-        <span className={s.hint}>Сначала ожидаемые оплаты, затем неоплаченные. Суммы и статусы из amoCRM.</span>
+        <div className="periodFigure active">
+          <small className="minihead">{metric}</small>
+          <strong>{row.selected}</strong>
+        </div>
+        <button className="dmemo" onClick={open} title={row.comment}>
+          <span className="one">{row.comment || 'Добавить комментарий'}</span>
+          <small className="two">
+            {row.end ? 'Финиш' : 'Старт'} · {day(row.anchor)}
+          </small>
+        </button>
       </div>
-    </section>
-    <datalist id="payment-methods">
-      {['Stripe', 'ACH', 'Wire', 'Чек', 'Кредитная карта', 'Наличные', 'Финансирование'].map(m =>
-        <option key={m} value={m} />)}
-    </datalist>
-    <ErrorBanner error={request.error} />
-    {request.status === 'loading' && !request.data && <p>Загружаем расписание…</p>}
-    {request.status === 'ready' && !rows.length && <p>
-      {request.data.length ? 'Сделки не найдены.' : 'Здесь появятся сделки с датой бетона или монтажа.'}
-    </p>}
-    {!!rows.length && <div className={s.scroll}>
-      <table className={s.table} aria-label="Расписание оплат">
-        <thead><tr>
-          <th>Сделка</th><th>Бетон</th><th title="Фактическая дата или план">Монтаж</th>
-          <th title="Последний день основных работ по графику">Окончание</th>
-          <th className={s.comment}>Комментарий</th>
-          {slots.map(n => <th key={n}>Оплата {n}</th>)}
-        </tr></thead>
-        <tbody>{rows.slice(0, limit).map(row => <tr key={row.lead_id}>
-          <td><a href={row.url} target="_blank" rel="noreferrer" title={row.name ?? ''}>{row.number}</a><span className={s.owner}>{row.responsible}</span></td>
-          <td>{day(row.concrete)}</td><td>{day(row.mount)}</td><td>{day(row.end)}</td>
-          <td>{cell(row, 'comment')}</td>
-          {slots.map(n => <td key={n} className={s.payment} data-state={row.statuses[n]}>
-            <strong>{row.amounts === null ? 'Ждём amoCRM' : row.amounts[n] ? '$' + row.amounts[n] : '—'}</strong>
-            {row.statuses[n] && <span className={s.state}>
-              {labels[row.statuses[n]]}{row.statuses[n] === 'unset' && <small>Без статуса в CRM</small>}
-            </span>}
-            {cell(row, `method${n}`)}
-          </td>)}
-        </tr>)}</tbody>
-      </table>
-      {rows.length > limit && <button className={g.toolButton} onClick={() => setLimit(limit + 50)}>Показать ещё</button>}
-    </div>}
-  </main>;
+    );
+  }
+  const rows = data?.rows ?? [];
+  const ledger = rows.flatMap((row) =>
+    row.payments.filter((p) => p.hit || tab === 'all').map((p) => ({ row, p })),
+  );
+  const count = mode === 'deals' ? rows.length : ledger.length;
+  const size = mode === 'deals' ? 4 : 10;
+  const pages = Math.max(1, Math.ceil(count / size));
+  const current = Math.min(page, pages - 1);
+  function visible<T>(items: T[]) {
+    return full ? items : items.slice(current * size, (current + 1) * size);
+  }
+  const alert = (
+    <ErrorBanner
+      error={error}
+      conflictMessage="Данные изменились. Закройте карточку и обновите таблицу."
+    />
+  );
+  return (
+    <main id="sfcp" aria-busy={busy}>
+      <header className="between header">
+        <div className="hrow">
+          <h2 className="dashTitle">График оплат</h2>
+          <span className="small">
+            {data?.synced &&
+              'Обновлено ' +
+                new Date(data.synced).toLocaleString('ru-RU', {
+                  timeZone: 'America/New_York',
+                  day: 'numeric',
+                  month: 'short',
+                  hour: '2-digit',
+                  minute: '2-digit',
+                }) +
+                ' · Флорида'}
+          </span>
+        </div>
+        <div className="tools">
+          <span className="selectwrap">
+            <select
+              aria-label="Ответственный"
+              value={filters.owner || ''}
+              onChange={(e) => filter({ owner: e.target.value })}
+            >
+              <option value="">Все PM</option>
+              {data?.owners.map(([id, name]) => (
+                <option key={id} value={id}>
+                  {name}
+                </option>
+              ))}
+            </select>
+          </span>
+          <button onClick={() => setCustom(true)} disabled={!card}>
+            Период
+          </button>
+          <button onClick={request.reload} disabled={busy}>
+            Обновить
+          </button>
+        </div>
+      </header>
+      <div className="main">
+        <ErrorBanner error={request.error} />
+        {!modal && alert}
+        {busy && !data && <p>Загружаем график…</p>}
+        {data && card && (
+          <>
+            {data.sync_error && (
+              <p className="red">Синхронизация amoCRM не подтверждена. Показан последний снимок.</p>
+            )}
+            <div className="tiles">
+              {data.cards.map((c, i) => (
+                <button
+                  key={i}
+                  className={'tile' + (period === i ? ' chosen' : '')}
+                  aria-pressed={period === i}
+                  onClick={() => selectPeriod(i)}
+                >
+                  <span className="between">
+                    <span className="ttl">{c.title}</span>
+                    <span className="small">{range(c)}</span>
+                  </span>
+                  <span className="cap">Остаток по сделкам</span>
+                  <span className="big">{c.open}</span>
+                  <span className="pair">
+                    Ожидаем оплату <b>{c.wait}</b>
+                  </span>
+                  <span className="pair">
+                    Без подтверждения <b>{c.other}</b>
+                  </span>
+                  <span className="pair">
+                    Оплачено <b>{c.paid}</b>
+                  </span>
+                </button>
+              ))}
+            </div>
+            <div className="between caption">
+              <span>
+                Период по финишу работ, если его нет — по старту. Суммы за всё время по этим сделкам.
+              </span>
+              <button className="clear" onClick={() => setExplain(true)}>
+                Как считаем
+              </button>
+            </div>
+            <div className="risk box" aria-label="Все даты">
+              {(['wait', 'unpaid', 'unset', 'review'] as const).map((t) => (
+                <button
+                  key={t}
+                  className={tab === t ? 'on' : ''}
+                  aria-pressed={tab === t}
+                  onClick={() => filter({ tab: tab === t ? 'open' : t })}
+                >
+                  <span>
+                    <span className="small">{tabs[t]} · все даты</span>
+                    <strong
+                      className={
+                        t === 'unpaid' ? 'red' : t === 'wait' ? 'blue' : t === 'review' ? 'gold' : ''
+                      }
+                    >
+                      {t === 'review' ? data.reviews : data.signals[t]}
+                    </strong>
+                  </span>
+                </button>
+              ))}
+            </div>
+            <section className="box mg">
+              <div className="between mtool">
+                <div className="tools">
+                  {(['all', 'open', 'expected', 'other', 'paid'] as const).map((t) => (
+                    <button
+                      key={t}
+                      className={selectClass(tab === t)}
+                      aria-pressed={tab === t}
+                      onClick={() => filter({ tab: t })}
+                    >
+                      {tabs[t]}
+                    </button>
+                  ))}
+                </div>
+                <div className="tools">
+                  <button
+                    className={selectClass(!!filters.archive)}
+                    aria-pressed={!!filters.archive}
+                    onClick={() => filter({ archive: filters.archive ? '' : 'true' })}
+                  >
+                    {filters.archive ? 'Скрыть до 2026 года' : 'Показать до 2026 года'}
+                  </button>
+                  {tab === 'all' && (
+                    <button
+                      className={selectClass(!!filters.include_paid)}
+                      onClick={() => filter({ include_paid: filters.include_paid ? '' : 'true' })}
+                    >
+                      {filters.include_paid
+                        ? 'Скрыть полностью оплаченные'
+                        : 'Показать полностью оплаченные'}
+                    </button>
+                  )}
+                  <div className="switcher">
+                    {(['deals', 'ledger'] as const).map((m) => (
+                      <button
+                        key={m}
+                        className={selectClass(m === mode)}
+                        onClick={() => {
+                          setMode(m);
+                          setPage(0);
+                        }}
+                      >
+                        {m === 'deals' ? 'Сделки' : 'Платежи'}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+              <div className="between line2">
+                <div className="hrow">
+                  <span className="markbox" />
+                  <b>
+                    {metric} ·{' '}
+                    {['open', 'paid', 'expected', 'other'].includes(tab) ? range(card) : 'Все даты'}
+                  </b>
+                  <strong className="green">{data.totals.selected}</strong>
+                </div>
+                <div className="tools">
+                  <span className="selectwrap">
+                    <select
+                      aria-label="Сортировка"
+                      value={filters.sort || 'period'}
+                      onChange={(e) => filter({ sort: e.target.value })}
+                    >
+                      <option value="period">По периоду</option>
+                      <option value="start">По старту</option>
+                      <option value="balance">По остатку</option>
+                      <option value="deal">По номеру</option>
+                    </select>
+                  </span>
+                  <form
+                    className="tools"
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      filter({ search: String(new FormData(e.currentTarget).get('q')).trim() });
+                    }}
+                  >
+                    <input
+                      type="search"
+                      name="q"
+                      aria-label="Поиск сделок"
+                      placeholder="№ сделки"
+                      maxLength={150}
+                      onChange={(e) => {
+                        if (!e.target.value) filter({ search: '' });
+                      }}
+                    />
+                    <button className="clear">Найти</button>
+                  </form>
+                </div>
+              </div>
+              {mode === 'deals' ? (
+                <div className="matrix dealgrid">
+                  <div className="mr mhead">
+                    <div>Сделка / PM</div>
+                    <div>Статус</div>
+                    <div>Старт</div>
+                    <div>Финиш</div>
+                    <div className="cheqs">
+                      {slots.map((n) => (
+                        <div key={n}>
+                          Оплата №{n}
+                          {n === '1' && <small> (аванс)</small>}
+                        </div>
+                      ))}
+                    </div>
+                    <div className="balanceHead">Баланс сделки</div>
+                    <div className="periodHead">{tab === 'other' ? 'Прочие' : metric}</div>
+                    <div>Комментарий</div>
+                  </div>
+                  {visible(rows).map(matrixRow)}
+                </div>
+              ) : (
+                <div className="ledger">
+                  <table>
+                    <thead>
+                      <tr>
+                        {['Сделка', 'PM', 'Этап', 'Дата работ', 'Сумма', 'Статус', 'Способ'].map(
+                          (h) => (
+                            <th key={h}>{h}</th>
+                          ),
+                        )}
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {visible(ledger).map(({ row, p }) => (
+                        <tr key={row.lead_id + '-' + p.slot}>
+                          <td>
+                            <button className="clear" onClick={() => setDetail(row)}>
+                              {row.number}
+                            </button>
+                          </td>
+                          <td>{row.responsible}</td>
+                          <td>{paymentLabel(p.slot)}</td>
+                          <td>{day(row.anchor)}</td>
+                          <td>
+                            <b>{p.amount}</b>
+                          </td>
+                          <td>{labels[p.state]}</td>
+                          <td className="matrix">
+                            <div className="check">{picker(row, p)}</div>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+              {!count && (
+                <div className="empty">
+                  Нет данных по этому отбору.{' '}
+                  <button onClick={() => filter({ tab: 'all' })}>Все сделки</button>
+                </div>
+              )}
+              <div className="between tail">
+                <div className="tools">
+                  <span className="small">
+                    {mode === 'deals' ? 'Сделок' : 'Платежей'} · {count}
+                  </span>
+                  {pages > 1 && (
+                    <button className="clear" onClick={() => setFull(!full)}>
+                      {full ? 'По ' + size : 'Показать все'}
+                    </button>
+                  )}
+                  {!full && pages > 1 && (
+                    <>
+                      <button disabled={!current} onClick={() => setPage(current - 1)}>
+                        Назад
+                      </button>
+                      {current + 1} / {pages}
+                      <button disabled={current + 1 >= pages} onClick={() => setPage(current + 1)}>
+                        Далее
+                      </button>
+                    </>
+                  )}
+                </div>
+                <div className="balFooter">
+                  <span>
+                    Сумма <strong>{data.totals.total}</strong>
+                  </span>
+                  <span className="grossPaid">
+                    Оплачено <strong>{data.totals.paid}</strong>
+                  </span>
+                  <span>
+                    Остаток <strong>{data.totals.remaining}</strong>
+                  </span>
+                  <span className="balSelected">
+                    {metric} <strong>{data.totals.selected}</strong>
+                  </span>
+                </div>
+              </div>
+            </section>
+            <p className="small">
+              Рамкой выделены чеки, вошедшие в выбранную сумму. Нажмите на сделку для подробностей. Без
+              сумм в amoCRM · {data.missing}.
+            </p>
+          </>
+        )}
+      </div>
+      <dialog
+        aria-label="Подробности расписания"
+        ref={dialog}
+        data-editing={modal || undefined}
+        onCancel={(e) => {
+          e.preventDefault();
+          if (!saving) close();
+        }}
+      >
+        <div className="between">
+          <h2>{detail ? 'Сделка ' + detail.number : custom ? 'Период работ' : 'Как считаем'}</h2>
+          <button onClick={close} disabled={saving}>
+            Закрыть
+          </button>
+        </div>
+        {modal && alert}
+        {custom && card && (
+          <form
+            className="blk"
+            onSubmit={(e) => {
+              e.preventDefault();
+              const fields = new FormData(e.currentTarget);
+              const start = String(fields.get('start')),
+                end = String(fields.get('end'));
+              if (start > end) {
+                setError(new Error('Проверьте даты'));
+                return;
+              }
+              filter({ start, end, period: '2', tab: 'open' });
+              close();
+            }}
+          >
+            <div className="grid">
+              <label>
+                Начало
+                <input type="date" name="start" defaultValue={card.start} required />
+              </label>
+              <label>
+                Конец включительно
+                <input type="date" name="end" defaultValue={card.end} required />
+              </label>
+            </div>
+            <div className="tools">
+              <button className="primary">Применить</button>
+              <button
+                type="button"
+                onClick={() => {
+                  filter({ period: '2', tab: 'open', start: '', end: '' });
+                  close();
+                }}
+              >
+                Текущий месяц
+              </button>
+            </div>
+          </form>
+        )}
+        {explain && (
+          <div className="blk">
+            <p>
+              Неделя идёт с понедельника по воскресенье по Флориде. Если в amoCRM нет даты окончания
+              проекта, берём расчётный финиш Ганта. Если он неизвестен, используем старт.
+            </p>
+            <p>
+              «Ожидаем оплату» включает только этот статус в amoCRM. Остальные открытые чеки показаны
+              отдельно. Даты денежных переводов неизвестны.
+            </p>
+            <p>
+              Баланс основан на сумме пяти чеков. «На сверку» показывает сделки без сумм, с неизвестным
+              статусом или расхождением с бюджетом amoCRM.
+            </p>
+            <p>
+              Фильтр PM и архив меняют весь экран. Поиск ограничивает только таблицу. Показатели за все
+              даты не зависят от выбранной недели.
+            </p>
+          </div>
+        )}
+        {detail && (
+          <form
+            className="blk"
+            key={detail.lead_id}
+            onSubmit={(e) => {
+              e.preventDefault();
+              save(
+                detail,
+                'comment',
+                detail.comment,
+                String(new FormData(e.currentTarget).get('comment')).trim(),
+              );
+            }}
+          >
+            <div className="between">
+              <span>{detail.responsible}</span>
+              <a href={detail.url} target="_blank" rel="noreferrer">
+                Открыть amoCRM ↗
+              </a>
+            </div>
+            <span>
+              Бетон · {detail.concrete || '—'}　Монтаж · {detail.mount || '—'}　Финиш ·{' '}
+              {detail.end || '—'}
+            </span>
+            <div className={detail.mismatch ? 'gold' : ''}>
+              Бюджет amoCRM · {detail.budget || '—'}　По графику · {detail.total}
+            </div>
+            {detail.payments.map((p) => (
+              <div key={p.slot} className="between line">
+                <b>{paymentLabel(p.slot)}</b>
+                <span>
+                  {p.method || 'Уточнить'} · {labels[p.state]}
+                </span>
+                <b>{p.amount}</b>
+              </div>
+            ))}
+            <div className="between">
+              <b>Оплачено {detail.paid}</b>
+              <b>Остаток {detail.remaining}</b>
+            </div>
+            <label>
+              Комментарий
+              <textarea name="comment" defaultValue={detail.comment} rows={4} maxLength={4000} />
+            </label>
+            <button className="primary" disabled={saving}>
+              Сохранить комментарий
+            </button>
+          </form>
+        )}
+      </dialog>
+    </main>
+  );
 }

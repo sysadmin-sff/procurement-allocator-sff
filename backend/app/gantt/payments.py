@@ -1,9 +1,9 @@
 """Payment schedule, ADR-0110."""
 
-from datetime import datetime
+from datetime import date, datetime
 from typing import Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Response
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -11,7 +11,8 @@ from sqlalchemy.orm import Session
 from app.core.database import get_db
 from app.gantt.access import require_gantt_admin
 from app.gantt.config import LEAD_URL_TEMPLATE, PIPELINE_IDS, ZONE
-from app.gantt.models import GanttDeal, GanttWork
+from app.gantt.models import GanttDeal, GanttSyncState, GanttWork
+from app.gantt.payment_report import Sort, Tab, report
 from app.gantt.timeline import finish_of, responsible_options
 
 router = APIRouter(prefix="/payments", dependencies=[Depends(require_gantt_admin)])
@@ -19,7 +20,7 @@ router = APIRouter(prefix="/payments", dependencies=[Depends(require_gantt_admin
 
 class Edit(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    field: Literal["comment", "method1", "method2", "method3"]
+    field: Literal["comment", "method1", "method2", "method3", "method4", "method5"]
     before: str = Field(max_length=4000)
     after: str = Field(max_length=4000)
 
@@ -55,12 +56,19 @@ def schedule(db: Session = Depends(get_db)):
     )
     for lead_id, number, name, amounts, notes, statuses, owner, work in db.execute(query):
         if lead_id not in rows:
+            fields = dict(amounts or {})
+            budget = fields.pop("budget", None)
+            finish = fields.pop("finish", None)
+            concrete_end = fields.pop("concrete_end", None)
             rows[lead_id] = dict(
                 lead_id=lead_id,
                 number=number or str(lead_id),
                 name=name,
                 url=LEAD_URL_TEMPLATE.format(lead_id=lead_id),
-                amounts=amounts,
+                amounts=fields if amounts is not None else None,
+                budget=budget,
+                finish=date.fromisoformat(finish) if finish else None,
+                concrete_end=date.fromisoformat(concrete_end) if concrete_end else None,
                 statuses=statuses or {},
                 responsible_id=owner or 0,
                 notes=notes or {},
@@ -70,8 +78,6 @@ def schedule(db: Session = Depends(get_db)):
             )
         row = rows[lead_id]
         row[work.kind] = work.start_date
-        last_day = finish_of(work) if work.days else work.start_date
-        row["archived"] = row.get("archived", True) and last_day.year < 2026
         if work.days:
             row["end"] = max(row["end"] or work.start_date, finish_of(work))
         else:
@@ -82,6 +88,13 @@ def schedule(db: Session = Depends(get_db)):
         o.id: o.name for o in responsible_options(db, {r["responsible_id"] for r in rows.values()})
     }
     for row in rows.values():
+        if row["finish"]:
+            row["end"] = row["finish"]
+        elif not row["mount"] and row["concrete_end"]:
+            row["end"] = row["concrete_end"]
+        row["archived"] = (
+            max(d for d in (row["mount"], row["concrete"], row["end"]) if d).year < 2026
+        )
         row["responsible"] = names[row["responsible_id"]]
         row["fully_paid"] = bool(row["amounts"]) and all(
             row["statuses"].get(slot) == "paid" for slot in row["amounts"]
@@ -99,6 +112,42 @@ def schedule(db: Session = Depends(get_db)):
         return group, distance, row["lead_id"]
 
     return sorted(rows.values(), key=priority)
+
+
+@router.get("/dashboard")
+def dashboard(
+    db: Session = Depends(get_db),
+    period: int = Query(0, ge=0, le=2),
+    tab: Tab = "open",
+    owner: int | None = None,
+    sort: Sort = "period",
+    start: date | None = None,
+    end: date | None = None,
+    archive: bool = False,
+    include_paid: bool = False,
+    search: str = Query("", max_length=150),
+):
+    if (start is None) != (end is None) or (start and start > end):
+        raise HTTPException(422, "Проверьте границы периода")
+    data = report(
+        schedule(db),
+        datetime.now(ZONE).date(),
+        period=period,
+        tab=tab,
+        owner=owner,
+        sort=sort,
+        start=start,
+        end=end,
+        archive=archive,
+        include_paid=include_paid,
+        search=search,
+    )
+    state = db.get(GanttSyncState, "poll")
+    return {
+        **data,
+        "synced": state.last_success_at if state else None,
+        "sync_error": not state or state.last_status not in ("ok", "running"),
+    }
 
 
 @router.patch("/{lead_id}", status_code=204)

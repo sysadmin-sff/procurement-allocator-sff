@@ -3,9 +3,11 @@ from datetime import date, datetime, timezone
 import pytest
 
 from app.gantt.config import GanttSettings
+from app.gantt.payment_report import report
+from app.gantt.payments import schedule
 from app.gantt.store import apply_lead
 from app.models.user import OWNER_EMAIL, User
-from tests.gantt.leads import make_lead
+from tests.gantt.leads import make_lead, ny_ts
 
 PATH = "/gantt/payments"
 DAY = date(2026, 12, 15)
@@ -55,6 +57,8 @@ def test_schedule(api_db, login, role):
     if role == "superadmin":
         db.get(User, api_db[1][-1]).email = OWNER_EMAIL
     db.commit()
+    assert client.get(PATH + "/dashboard?start=2026-01-01").status_code == 422
+    assert client.get(PATH + "/dashboard?tab=all").json()["totals"]["paid"] == "$1,500.50"
     first, second = client.get(PATH).json()
     assert first["amounts"] == {"1": "1,500.50", "2": "0.00", "3": "24.32"}
     assert first["statuses"] == {"1": "paid", "2": "paid", "3": "unset"}
@@ -125,7 +129,53 @@ def test_archive_paid_and_lost(api_db, login):
 def test_private(login, role):
     client = login(role)
     assert client.get(PATH).status_code == 403
+    assert client.get(PATH + "/dashboard").status_code == 403
     assert (
         client.patch(PATH + "/1", json={"field": "comment", "before": "", "after": "x"}).status_code
         == 403
+    )
+
+
+def test_periods_by_work_date_and_reconciliation(db):
+    lead = make_lead(1, mount_plan=DAY)
+    lead["price"] = 700
+    lead["responsible_user_id"] = 12
+    for fid, value, enum in [
+        (533651, "125.25", None),
+        (533653, "Paid", 390521),
+        (533957, 100, None),
+        (533959, "Waiting", 390657),
+        (533961, 50, None),
+        (780775, ny_ts(date(2027, 1, 1)), None),
+    ]:
+        lead["custom_fields_values"].append(
+            {"field_id": fid, "values": [{"value": value, "enum_id": enum}]}
+        )
+    sync(db, lead)
+    sync(db, make_lead(2, concrete_start=date(2024, 1, 1)))
+    rows = schedule(db)
+    today = date(2026, 12, 23)
+    data = report(rows, today, period=1)
+    week, following, month = data["cards"]
+    assert week["start"] == date(2026, 12, 21)
+    assert following["end"] == date(2027, 1, 3)
+    assert following["wait"] == "$100" and following["open"] == "$150"
+    assert following["paid"] == "$125.25"
+    assert month["open"] == "$0"
+    assert data["rows"][0]["mismatch"]
+    assert data["rows"][0]["total"] == "$275.25"
+    assert data["signals"]["unset"] == "$50"
+    assert data["totals"]["selected"] == "$150"
+    assert report(rows, today, tab="expected", period=1)["totals"]["selected"] == "$100"
+    assert report(rows, today, tab="other", period=1)["totals"]["selected"] == "$50"
+    assert report(rows, today, tab="paid", period=1)["totals"]["selected"] == "$125.25"
+    assert report(rows, today, owner=0)["cards"][1]["open"] == "$0"
+    assert report(rows, today, search="nothing")["cards"] == data["cards"]
+    assert report(rows, today, tab="all", archive=True)["missing"] == 1
+    assert report(rows, today, tab="all")["missing"] == 0
+    assert (
+        report(rows, today, period=2, start=date(2027, 1, 1), end=date(2027, 1, 1))["totals"][
+            "selected"
+        ]
+        == "$150"
     )

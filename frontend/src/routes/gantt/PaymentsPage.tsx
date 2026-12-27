@@ -21,9 +21,10 @@ const labels = {
 const colors = { paid: 'settled', waiting: 'sent', unpaid: 'delay', unset: 'doubt', unknown: 'later' };
 const tabs = {
   all: 'Все сделки',
-  open: 'Остаток периода',
+  period: 'Весь период',
+  open: 'С остатком',
   expected: 'Ожидаем',
-  other: 'Без подтверждения',
+  other: 'Прочий остаток',
   paid: 'Оплачено',
   wait: 'Ожидаем оплату',
   unpaid: 'Не оплачено',
@@ -59,10 +60,16 @@ interface Deal extends Balance {
   comment: string;
   share: number;
   budget: string | null;
+  conflict: boolean;
   mismatch: boolean;
   negative_slots: string[];
 }
 interface Card {
+  deals: number;
+  with_balance: number;
+  settled: number;
+  paid_open: string;
+  paid_settled: string;
   title: string;
   start: string;
   end: string;
@@ -80,6 +87,9 @@ interface Dashboard {
   cards: Card[];
   signals: { wait: string; unpaid: string; unset: string };
   reviews: number;
+  conflicts: number;
+  signal_counts: Record<'wait' | 'unpaid' | 'unset', { deals: number; checks: number }>;
+  unset_months: { month: string; amount: string; checks: number }[];
   rows: Deal[];
   totals: Balance;
 }
@@ -117,9 +127,13 @@ function Schedule() {
   const tab = filters.tab as Tab;
   const period = Number(filters.period);
   const card = data?.cards[period];
-  const periodActive = ['open', 'paid', 'expected', 'other'].includes(tab);
+  const periodActive = ['period', 'open', 'paid', 'expected', 'other'].includes(tab);
   const metric =
-    tab === 'all' || tab === 'open' ? 'Остаток' : tab === 'review' ? 'По графику' : tabs[tab];
+    tab === 'all' || tab === 'period' || tab === 'open'
+      ? 'Остаток'
+      : tab === 'review'
+        ? 'По графику'
+        : tabs[tab];
   const modal = !!detail || custom || explain;
   useEffect(() => {
     if (modal) dialog.current?.showModal();
@@ -138,7 +152,7 @@ function Schedule() {
     );
   }
   function selectPeriod(index: number) {
-    filter({ period: String(index), tab: ['paid', 'expected', 'other'].includes(tab) ? tab : 'open' });
+    filter({ period: String(index), tab: 'period' });
   }
   async function save(row: Deal, field: string, before: string, after: string) {
     if (saving) return;
@@ -181,6 +195,7 @@ function Schedule() {
           >
             {row.label}
           </span>
+          {row.conflict && <small className="red">В CRM полная оплата</small>}
         </div>
         <div className="dstart" title={row.concrete || 'Дата бетона не назначена'}>
           <small className="minihead">Бетон </small>
@@ -250,7 +265,7 @@ function Schedule() {
   }
   const rows = data?.rows ?? [];
   const ledger = rows.flatMap((row) =>
-    row.payments.filter((p) => p.hit || tab === 'all').map((p) => ({ row, p })),
+    row.payments.filter((p) => p.hit || tab === 'all' || tab === 'period').map((p) => ({ row, p })),
   );
   const count = mode === 'deals' ? rows.length : ledger.length;
   const size = 50;
@@ -327,28 +342,34 @@ function Schedule() {
                     <span className="ttl">{c.title}</span>
                     <span className="small">{range(c)}</span>
                   </span>
-                  <span className="cap">Остаток по сделкам</span>
+                  <span className="cap">
+                    Остаток по сделкам · {c.with_balance} из {c.deals}
+                  </span>
                   <span className="big">{c.open}</span>
                   <span className="pair">
                     Ожидаем оплату <b>{c.wait}</b>
                   </span>
                   <span className="pair">
-                    Без подтверждения <b>{c.other}</b>
+                    Прочий остаток <b>{c.other}</b>
                   </span>
                   <span className="pair">
-                    Оплачено <b>{c.paid}</b>
+                    Оплачено за всё время <b>{c.paid}</b>
                   </span>
                 </button>
               ))}
             </div>
             <div className="between caption">
               <span>
-                Период определяет дата окончания работ. Если её нет, берём первую дату бетона или
-                монтажа.
+                <b>Период работ, не поступлений.</b> Дат зачисления нет. Оплата по сделкам учитывается
+                за всё время.
               </span>
               <button className="clear" onClick={() => setExplain(true)}>
-                Как считаем
+                Как считаем и чего не хватает
               </button>
+            </div>
+            <div className="portfolioTitle">
+              <b>{filters.archive ? 'Все годы, включая архив' : 'Все работы с 2026 года'}</b>
+              <span>Выбор недели или месяца не влияет на эти показатели</span>
             </div>
             <div className="risk box" aria-label="Все даты">
               {(['wait', 'unpaid', 'unset', 'review'] as const).map((t) => (
@@ -359,7 +380,7 @@ function Schedule() {
                   onClick={() => filter({ tab: tab === t ? 'all' : t })}
                 >
                   <span>
-                    <span className="small">{tabs[t]} · все даты</span>
+                    <span className="small">{t === 'unset' ? 'Не указан статус чека' : tabs[t]}</span>
                     <strong
                       className={
                         t === 'unpaid' ? 'red' : t === 'wait' ? 'blue' : t === 'review' ? 'gold' : ''
@@ -367,6 +388,14 @@ function Schedule() {
                     >
                       {t === 'review' ? data.reviews : data.signals[t]}
                     </strong>
+                    <span className="scopeSmall">
+                      {t === 'review'
+                        ? 'Расхождения или неполные данные'
+                        : 'Чеков ' +
+                          data.signal_counts[t].checks +
+                          ' · сделок ' +
+                          data.signal_counts[t].deals}
+                    </span>
                   </span>
                 </button>
               ))}
@@ -374,7 +403,7 @@ function Schedule() {
             <section className="box mg">
               <div className="between mtool">
                 <div className="tools">
-                  {(['all', 'open', 'expected', 'other', 'paid'] as const).map((t) => (
+                  {(['all', 'period', 'open', 'expected', 'other', 'paid'] as const).map((t) => (
                     <button
                       key={t}
                       className={selectClass(tab === t)}
@@ -419,13 +448,57 @@ function Schedule() {
                   </div>
                 </div>
               </div>
+              {periodActive && (
+                <div className="scopeNote">
+                  <b>Работы · {range(card)}</b>
+                  <span>
+                    Оплачено по всем сделкам ({card.deals}) <b>{card.paid}</b>
+                  </span>
+                  <span>
+                    По сделкам с остатком ({card.with_balance}) <b>{card.paid_open}</b>
+                  </span>
+                  <span>
+                    По полностью оплаченным ({card.settled}) <b>{card.paid_settled}</b>
+                  </span>
+                </div>
+              )}
+              {tab === 'unset' && (
+                <div className="scopeNote">
+                  <span>
+                    <b>В amoCRM есть сумма, но не выбран статус соответствующего чека.</b> Это не
+                    подтверждённый долг. Проверьте «Финансы» → «Статус 1–5» и сверьте с бухгалтерией.
+                  </span>
+                  {data.unset_months.map((item) => (
+                    <span key={item.month}>
+                      {new Date(item.month + '-01T12:00:00Z').toLocaleDateString('ru-RU', {
+                        month: 'short',
+                        year: 'numeric',
+                        timeZone: 'UTC',
+                      })}{' '}
+                      · чеков {item.checks} · <b>{item.amount}</b>
+                    </span>
+                  ))}
+                </div>
+              )}
+              {tab === 'review' && (
+                <div className="scopeNote">
+                  <span>
+                    Проверьте суммы чеков, бюджет и статусы. Сделок с отметкой «Полная оплата» и
+                    открытыми чеками · <b>{data.conflicts}</b>.
+                  </span>
+                </div>
+              )}
               <div className="between line2">
                 <div className="hrow">
                   <span className="markbox" />
                   <b>
-                    {metric} · {periodActive ? range(card) : 'Все даты'}
+                    {metric} ·{' '}
+                    {periodActive ? range(card) : filters.archive ? 'Все годы' : 'С 2026 года'}
                   </b>
                   <strong className="green">{data.totals.selected}</strong>
+                  {filters.search && (
+                    <span className="gold">Поиск «{filters.search}» сужает только таблицу</span>
+                  )}
                 </div>
                 <div className="tools">
                   <span className="selectwrap">
@@ -565,6 +638,7 @@ function Schedule() {
                   )}
                 </div>
                 <div className="balFooter">
+                  <span>Итого по сделкам ({rows.length})</span>
                   <span>
                     Сумма <strong>{data.totals.total}</strong>
                   </span>
@@ -597,7 +671,13 @@ function Schedule() {
         }}
       >
         <div className="between">
-          <h2>{detail ? 'Сделка ' + detail.number : custom ? 'Период работ' : 'Как считаем'}</h2>
+          <h2>
+            {detail
+              ? 'Сделка ' + detail.number
+              : custom
+                ? 'Период работ'
+                : 'Как считаем и чего не хватает'}
+          </h2>
           <button onClick={close} disabled={saving}>
             Закрыть
           </button>
@@ -615,7 +695,7 @@ function Schedule() {
                 setError(new Error('Проверьте даты'));
                 return;
               }
-              filter({ start, end, period: '2', tab: 'open' });
+              filter({ start, end, period: '2', tab: 'period' });
               close();
             }}
           >
@@ -634,7 +714,7 @@ function Schedule() {
               <button
                 type="button"
                 onClick={() => {
-                  filter({ period: '2', tab: 'open', start: '', end: '' });
+                  filter({ period: '2', tab: 'period', start: '', end: '' });
                   close();
                 }}
               >
@@ -652,8 +732,18 @@ function Schedule() {
               фактическая дата, пока её нет — плановая.
             </p>
             <p>
-              «Ожидаем оплату» включает только этот статус в amoCRM. Остальные открытые чеки показаны
-              отдельно. Даты денежных переводов неизвестны.
+              «Оплачено» означает сумму чеков со статусом «Оплачено» в amoCRM за всё время. Чтобы узнать
+              поступления за месяц, нужны подтверждённые суммы и даты зачислений по каждому чеку.
+            </p>
+            <p>
+              «Ожидаем» включает только явный статус «Ожидаем оплату». Прочий остаток включает чеки «Не
+              оплачено», без статуса и с неизвестным статусом. Это не подтверждение просрочки. Для неё
+              нужен договорный срок, для прогноза — обещанная дата и основание.
+            </p>
+            <p>
+              Для сверки нужны ID операции, распределение по чекам, частичные оплаты и возвраты. Поле
+              «Клиент всё оплатил» служит только для проверки расхождений. Способы и комментарии
+              сохраняются в графике.
             </p>
             <p>
               В основном списке видны сделки с остатком по любому из пяти чеков. Нули и отрицательные
@@ -697,6 +787,12 @@ function Schedule() {
               <p className="gold">
                 Проверьте отрицательные суммы в amoCRM по чекам №{detail.negative_slots.join(', №')}.
                 Они исключены из расчёта.
+              </p>
+            )}
+            {detail.conflict && (
+              <p className="red">
+                В amoCRM отмечена полная оплата сделки. У отдельных чеков нет отметки об оплате. Сверьте
+                их с бухгалтерией.
               </p>
             )}
             {detail.payments.map((p) => (

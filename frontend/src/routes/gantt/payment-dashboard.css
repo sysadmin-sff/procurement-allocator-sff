@@ -470,3 +470,12 @@
 @container(max-width:640px) {
   #sfcp .tiles[data-period-active="false"] .tile:first-child {grid-column:1/-1}
 }
+
+#sfcp .portfolioTitle,#sfcp .scopeNote {display:flex;flex-wrap:wrap;gap:5px 18px;align-items:baseline;font-size:13px;color:var(--hint)}
+#sfcp .portfolioTitle {padding-inline:4px;margin-bottom:-4px}
+#sfcp .portfolioTitle b,#sfcp .scopeNote b {color:var(--text)}
+#sfcp .scopeNote {padding:10px 14px;background:#f3faf7;border-top:1px solid var(--line)}
+#sfcp .scopeSmall {display:block;font-size:12px;color:var(--hint);font-weight:400}
+#sfcp .matrix .dstate small.red {display:block;line-height:1.2}
+#sfcp .balFooter {flex-wrap:wrap}
+#sfcp .tile .cap {line-height:1.25}

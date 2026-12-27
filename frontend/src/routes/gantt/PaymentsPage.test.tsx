@@ -37,6 +37,11 @@ const fixture = {
   owners: [[1, 'Анна']],
   cards: ['Эта неделя', 'Следующая неделя', 'Декабрь'].map((title) => ({
     title,
+    deals: 12,
+    with_balance: 6,
+    settled: 6,
+    paid_open: '$100,000',
+    paid_settled: '$110,369',
     start: '2026-12-21',
     end: '2026-12-27',
     open: '$112,050',
@@ -45,6 +50,13 @@ const fixture = {
     paid: '$210,369',
   })),
   signals: { wait: '$19,000', unpaid: '$22,000', unset: '$106,000' },
+  signal_counts: {
+    wait: { checks: 2, deals: 2 },
+    unpaid: { checks: 4, deals: 3 },
+    unset: { checks: 10, deals: 5 },
+  },
+  conflicts: 1,
+  unset_months: [{ month: '2026-12', amount: '$106,000', checks: 10 }],
   reviews: 6,
   missing: 1,
   rows: [row],
@@ -82,7 +94,10 @@ it('uses server periods, PM, archive and paid filters in both views', async () =
   const user = userEvent.setup();
   const get = open('superadmin');
   await user.click(await screen.findByText('Следующая неделя'));
-  await waitFor(() => expect(get).toHaveBeenLastCalledWith(expect.stringContaining('period=1')));
+  await waitFor(() =>
+    expect(get).toHaveBeenLastCalledWith(expect.stringContaining('tab=period&period=1')),
+  );
+  expect(screen.getByText(/По полностью оплаченным/)).toHaveTextContent('$110,369');
   await user.selectOptions(screen.getByLabelText('Ответственный'), '1');
   await user.click(screen.getByText('Показать до 2026 года'));
   await user.click(screen.getByText('Все сделки'));
@@ -162,4 +177,13 @@ it('fits fifty deals per page', async () => {
   expect(screen.queryByText('#51')).toBeNull();
   await user.click(screen.getByText('Далее'));
   expect(screen.getByText('#51')).toBeInTheDocument();
+});
+
+it('explains the scope of missing statuses', async () => {
+  const user = userEvent.setup();
+  const get = open('admin');
+  await user.click(await screen.findByText('Не указан статус чека'));
+  await waitFor(() => expect(get).toHaveBeenLastCalledWith(expect.stringContaining('tab=unset')));
+  expect(screen.getByText('Чеков 10 · сделок 5')).toBeInTheDocument();
+  expect(screen.getByText(/Проверьте «Финансы»/)).toBeInTheDocument();
 });

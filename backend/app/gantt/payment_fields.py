@@ -23,6 +23,8 @@ def payment_fields(lead: dict) -> tuple[dict[str, str], dict[str, str]]:
     # Reserved snapshot keys are removed before the slot map reaches the API.
     if isinstance(lead.get("price"), (int, float)) and lead["price"] > 0:
         amounts["budget"] = str(lead["price"])
+    if values.get(716701, {}).get("enum_id") == 525701:
+        amounts["paid_in_full"] = "1"
     source = _Values(lead)
     for key, field_id in (("finish", 780775), ("concrete_end", 780877)):
         day = source.day(field_id)

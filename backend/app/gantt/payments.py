@@ -60,6 +60,7 @@ def schedule(db: Session = Depends(get_db)):
             budget = fields.pop("budget", None)
             finish = fields.pop("finish", None)
             concrete_end = fields.pop("concrete_end", None)
+            paid_in_full = fields.pop("paid_in_full", None) == "1"
             rows[lead_id] = dict(
                 lead_id=lead_id,
                 number=number or str(lead_id),
@@ -67,6 +68,7 @@ def schedule(db: Session = Depends(get_db)):
                 url=LEAD_URL_TEMPLATE.format(lead_id=lead_id),
                 amounts=fields if amounts is not None else None,
                 budget=budget,
+                paid_in_full=paid_in_full,
                 finish=date.fromisoformat(finish) if finish else None,
                 concrete_end=date.fromisoformat(concrete_end) if concrete_end else None,
                 statuses=statuses or {},

@@ -6,7 +6,9 @@ from decimal import Decimal
 from typing import Literal
 
 MONTHS = "Январь Февраль Март Апрель Май Июнь Июль Август Сентябрь Октябрь Ноябрь Декабрь".split()
-Tab = Literal["all", "open", "expected", "other", "wait", "paid", "unpaid", "unset", "review"]
+Tab = Literal[
+    "period", "all", "open", "expected", "other", "wait", "paid", "unpaid", "unset", "review"
+]
 Sort = Literal["period", "balance", "deal", "start"]
 
 
@@ -53,7 +55,11 @@ def report(
 ):
     ranges = windows(today, start, end)
     cards = [dict.fromkeys(("open", "wait", "paid", "other"), 0) for _ in ranges]
+    scopes = [dict(deals=0, with_balance=0, settled=0, paid_open=0, paid_settled=0) for _ in ranges]
+    unset_months = {}
     signals = dict.fromkeys(("wait", "unpaid", "unset"), 0)
+    signal_counts = {key: dict(checks=0, deals=0) for key in signals}
+    conflicts = 0
     totals = dict.fromkeys(("total", "paid", "remaining", "selected"), 0)
     owners = {}
     result = []
@@ -72,6 +78,7 @@ def report(
         payments = []
         negative_slots = []
         total = paid = waiting = selected = 0
+        seen_signals = set()
         for slot, raw in sorted((row["amounts"] or {}).items()):
             amount = Decimal(raw.replace(",", ""))
             if amount <= 0:
@@ -87,7 +94,17 @@ def report(
                 signals["wait"] += amount
             elif state in signals:
                 signals[state] += amount
+            signal = "wait" if state == "waiting" else state
+            if signal in signals:
+                signal_counts[signal]["checks"] += 1
+                seen_signals.add(signal)
+            if state == "unset":
+                month = anchor.strftime("%Y-%m")
+                item = unset_months.setdefault(month, dict(amount=0, checks=0))
+                item["amount"] += amount
+                item["checks"] += 1
             hit = {
+                "period": in_period and state != "paid",
                 "open": in_period and state != "paid",
                 "expected": in_period and state == "waiting",
                 "other": in_period and state not in ("paid", "waiting"),
@@ -109,11 +126,17 @@ def report(
                     method=notes.get("method" + slot, ""),
                 )
             )
+        for signal in seen_signals:
+            signal_counts[signal]["deals"] += 1
         remaining = total - paid
+        conflict = bool(row.get("paid_in_full") and remaining > 0)
+        if conflict:
+            conflicts += 1
         budget = Decimal(row["budget"]) if row.get("budget") else None
         mismatch = budget is not None and total != budget
         review = (
             mismatch
+            or conflict
             or not payments
             or bool(negative_slots)
             or any(p["state"] == "unknown" for p in payments)
@@ -123,13 +146,20 @@ def report(
         if not payments:
             missing += 1
         for i, (_, a, b) in enumerate(ranges):
-            if a <= anchor <= b:
+            if payments and a <= anchor <= b:
+                scope = scopes[i]
+                scope["deals"] += 1
+                scope["with_balance" if remaining else "settled"] += 1
+                scope["paid_open" if remaining else "paid_settled"] += paid
                 cards[i]["open"] += remaining
                 cards[i]["wait"] += waiting
                 cards[i]["paid"] += paid
                 cards[i]["other"] += remaining - waiting
         if tab == "all":
             if not payments or (remaining == 0 and not include_paid):
+                continue
+        elif tab == "period":
+            if not in_period or not payments:
                 continue
         elif tab == "review":
             if not review:
@@ -184,6 +214,7 @@ def report(
                 label=label,
                 payments=payments,
                 negative_slots=negative_slots,
+                conflict=conflict,
                 budget=money(budget) if budget else None,
                 mismatch=mismatch,
                 total=money(total),
@@ -198,14 +229,30 @@ def report(
     for item in result:
         del item["sort_key"]
     periods = [
-        dict(title=title, start=a, end=b, **formatted(values))
-        for (title, a, b), values in zip(ranges, cards, strict=True)
+        dict(
+            title=title,
+            start=a,
+            end=b,
+            **formatted(values),
+            **{
+                **scope,
+                "paid_open": money(scope["paid_open"]),
+                "paid_settled": money(scope["paid_settled"]),
+            },
+        )
+        for (title, a, b), values, scope in zip(ranges, cards, scopes, strict=True)
     ]
     return dict(
         today=today,
         owners=sorted(owners.items(), key=lambda item: item[1].casefold()),
         cards=periods,
         signals=formatted(signals),
+        signal_counts=signal_counts,
+        unset_months=[
+            dict(month=key, checks=item["checks"], amount=money(item["amount"]))
+            for key, item in sorted(unset_months.items())
+        ],
+        conflicts=conflicts,
         reviews=reviews,
         rows=result,
         totals=formatted(totals),

@@ -207,3 +207,43 @@ def test_real_balance_after_first_three_payments(db, slot, fid):
     assert len(report(rows, DAY, tab="all", include_paid=True)["rows"]) == 3
     assert report(rows, DAY, tab="review")["rows"][0]["negative_slots"] == [slot]
     assert [r["lead_id"] for r in report(rows, DAY, tab="unset")["rows"]] == [3]
+
+
+def test_period_includes_fully_paid_deals_and_explains_scope(db):
+    for i in range(1, 4):
+        lead = make_lead(i, mount_plan=DAY if i != 3 else date(2027, 1, 5))
+        lead["custom_fields_values"].extend(
+            [
+                {"field_id": 533651, "values": [{"value": 100}]},
+                {"field_id": 533653, "values": [{"enum_id": 390521}]},
+            ]
+        )
+        if i != 1:
+            lead["custom_fields_values"].append({"field_id": 533849, "values": [{"value": 25}]})
+        if i == 2:
+            lead["custom_fields_values"].extend(
+                [
+                    {"field_id": 533951, "values": [{"value": 15}]},
+                    {"field_id": 716701, "values": [{"enum_id": 525701}]},
+                ]
+            )
+        sync(db, lead)
+    rows = schedule(db)
+    data = report(rows, DAY, period=2, tab="period")
+    card = data["cards"][2]
+    assert card["paid"] == data["totals"]["paid"] == "$200"
+    assert card["deals"] == len(data["rows"]) == 2
+    assert card["settled"] == card["with_balance"] == 1
+    assert card["paid_open"] == card["paid_settled"] == "$100"
+    assert data["totals"]["remaining"] == card["open"] == "$40"
+    assert data["conflicts"] == 1 and data["rows"][0]["conflict"]
+    assert report(rows, DAY, tab="open", period=2)["totals"]["paid"] == "$100"
+    assert report(rows, DAY, tab="review")["rows"][0]["lead_id"] == 2
+    assert data["signal_counts"]["unset"] == {"checks": 3, "deals": 2}
+    assert data["signals"]["unset"] == "$65"
+    assert data["unset_months"] == [
+        {"month": "2026-12", "checks": 2, "amount": "$40"},
+        {"month": "2027-01", "checks": 1, "amount": "$25"},
+    ]
+    assert report(rows, DAY, tab="unset")["totals"]["selected"] == "$65"
+    assert report(rows, DAY, tab="period", period=2, search="absent")["cards"] == data["cards"]

@@ -757,6 +757,123 @@ def test_motor_only_register_and_export():
         assert get_report(2026, db)["months"][11]["concrete"]["count"] == 1
 
 
+def test_repair_conflict_blocks_register_export_and_inclusion():
+    from io import BytesIO
+    from unittest.mock import patch
+
+    from openpyxl import load_workbook
+
+    from app.installation.export import workbook
+    from app.installation.router import Include, include
+
+    with SessionLocal() as db, patch("app.installation.router.ensure_months"):
+        db.execute(text("TRUNCATE installation_rows, installation_snapshots"))
+        db.execute(
+            text("""INSERT INTO installation_snapshots(year,plans,imported_at,unmatched,raw_rows)
+            VALUES(2099,'[]',now(),0,
+            '{"feed":[], "crm_at":"2026-12-16T10:00:00+00:00"}')""")
+        )
+        db.execute(
+            text("""INSERT INTO installation_rows(id,source) VALUES
+          ('id:5','{"A":"5","C":"5","E":"2026-01-01","crm_costs":{},"repair_cost": 60,"L": 50}'),
+          ('id:5_motorized','{"A":"5_motorized","C":"5 Motorized","E":"2026-01-01",
+            "L": 100,"pending": true}')""")
+        )
+        result = get_report(2026, db)
+        assert result["annual"]["combined"]["stats"]["count"] == 0
+        assert len(result["review"]) == 2
+        assert all("Repair Cost" in r["cost_issue"] for r in result["review"])
+        with pytest.raises(HTTPException) as exc:
+            include("id:5_motorized", Include(version=1), db)
+        assert exc.value.status_code == 422
+        with pytest.raises(HTTPException) as exc:
+            edit("id:5", Edit(version=1, changes={"F": "New Cage"}), db)
+        assert exc.value.status_code == 422
+        records = db.execute(text("SELECT * FROM installation_rows")).mappings().all()
+        book = load_workbook(
+            BytesIO(workbook(records, {}, dict(incomplete=[], feed=[], unlinked=[])))
+        )
+        assert book["На проверке"].max_row == 3
+        assert book["Проекты"].max_row == 1
+        db.execute(text("""UPDATE installation_rows SET source=source-'L' WHERE id='id:5'"""))
+        result = get_report(2026, db)
+        assert result["annual"]["types"]["Repair"]["L"] == 60
+        assert result["annual"]["stats"]["count"] == 1
+
+
+def test_repair_and_motorized_prices_and_conflict_resolution():
+    import json
+
+    from app.amo.refresh import project_values
+    from app.installation.crm import changes, expand
+    from app.installation.report import project, work_records
+
+    fields = {
+        530977: "#12",
+        780775: 1767225600,
+        756521: 0,
+        785483: "500.75",
+        780779: 100,
+        780781: 20,
+        780783: 7,
+        780785: 2,
+        770803: 50,
+        785217: 300,
+        785219: 85,
+        785221: 35,
+    }
+    stored = {"id:12": {"A": 12, "C": "#12"}}
+
+    def sync():
+        lead = dict(
+            pipeline_id=8740506,
+            status_id=1,
+            updated_at=1,
+            custom_fields_values=[
+                {"field_id": k, "values": [{"value": v}]} for k, v in fields.items()
+            ],
+        )
+        leads = {"12": project_values(lead)}
+        keys = {k[3:] for k in stored}
+        updates = changes(stored, {"feed": []}, leads, expand(leads), keys)
+        for entry in updates:
+            stored[entry["id"]] = json.loads(entry["source"])
+        return [
+            project(r)
+            for r in work_records(
+                [
+                    dict(id=k, source=s, edits={"F": "New Cage"} if k == "id:12" else {}, version=1)
+                    for k, s in stored.items()
+                ]
+            )
+            if not r.get("excluded")
+        ]
+
+    repair, motor = sync()
+    assert (repair["F"], repair["L"], repair["Z"], repair["AB"], repair["AI"]) == (
+        "Repair",
+        500.75,
+        125,
+        50,
+        325.75,
+    )
+    assert (motor["L"], motor["Z"], motor["AB"], motor["AI"]) == (300, 85, 35, 180)
+    assert motor["pending"] and not repair.get("pending")
+    stored["id:12_motorized"].pop("pending")
+    fields.update({756521: 600, 533567: 100, 780877: 1767225600})
+    conflict = sync()
+    assert len(conflict) == 3
+    assert all(r["pending"] and "Repair Cost" in r["cost_issue"] for r in conflict)
+    assert not stored["id:12"].get("pending")
+    del fields[785483]
+    base, motor, concrete = sync()
+    assert base["F"] == "New Cage" and base["L"] == 600 and "repair_cost" not in base
+    assert not motor.get("pending") and concrete["pending"]
+    fields[756521] = 0
+    motor, concrete = sync()
+    assert motor["F"] == "Motorized" and concrete["cost_issue"]
+
+
 def test_motorized_separate_costs_dates_and_totals():
     from io import BytesIO
 
@@ -781,7 +898,7 @@ def test_motorized_separate_costs_dates_and_totals():
     leads = {"42": (0, 0, 0, fields)}
     for status in [None, ""]:
         fields["785213"] = status
-        assert expand(leads)["42_motorized"]["L"] == 150
+        assert expand(leads)["42_motorized"]["L"] == 155
     fields["785213"] = " Не делаем "
     assert "42_motorized" not in expand(leads)
     fields["785213"] = "Сделан расчет"
@@ -800,21 +917,21 @@ def test_motorized_separate_costs_dates_and_totals():
     r = project(motor)
     assert r["D"] == r["E"] == "2026-01-01"
     assert r["origin_Z"] == r["origin_AB"] == "crm"
-    assert (r["L"], r["Z"], r["AB"], r["AI"]) == (150, 70, 20, 60)
+    assert (r["L"], r["Z"], r["AB"], r["AI"]) == (155, 70, 20, 65)
     edited = project(dict(motor, edits={"Z": 0, "AB": 35}))
-    assert edited["AI"] == 115 and edited["comparison_Z"] == 70 and edited["comparison_AB"] == 20
+    assert edited["AI"] == 120 and edited["comparison_Z"] == 70 and edited["comparison_AB"] == 20
     result = report(records(), 2026, [None] * 12)
     assert [r["A"] for r in result["months"][0]["rows"]] == ["42", "42_beton", "42_motorized"]
     for period in (result["months"][0], result["annual"]):
-        assert period["types"]["Motorized"]["AI"] == 60
-        assert period["stats"]["L"] == 350 and period["combined"]["stats"]["L"] == 430
+        assert period["types"]["Motorized"]["AI"] == 65
+        assert period["stats"]["L"] == 355 and period["combined"]["stats"]["L"] == 435
     raw = {"feed": [], "unlinked": [], "incomplete": []}
     sheet = load_workbook(BytesIO(workbook(records(), {}, raw)))["Месяцы"]
-    assert [c.value for c in sheet[2][15:21]] == [1, 150, 70, 20, 90, 60]
-    fields["785211"] = 0
+    assert [c.value for c in sheet[2][15:21]] == [1, 155, 70, 20, 90, 65]
+    fields["785217"] = 0
     assert expand(leads)["42_motorized"]["L"] == 0
-    del fields["785211"]
-    assert expand(leads)["42_motorized"]["L"] == 155
+    del fields["785217"]
+    assert expand(leads)["42_motorized"]["L"] == 150
 
 
 def test_reconcile_across_years_excluding_manual_and_separate_parts():

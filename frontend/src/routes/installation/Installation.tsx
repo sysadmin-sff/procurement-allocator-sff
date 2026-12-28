@@ -395,7 +395,7 @@ function editable(row: Row | ReviewRow, key: string): row is Row {
   return (
     !isReview(row) &&
     !row.deleted_at &&
-    !(key === 'F' && row.id.endsWith('_motorized')) &&
+    !(key === 'F' && (row.id.endsWith('_motorized') || row.repair_cost)) &&
     !row['origin_' + key] &&
     (manual.includes(key) || ((!!row.other || !!row.manual) && !calculated.includes(key)))
   );
@@ -998,6 +998,9 @@ function Projects({
                           )}
                           {typeof r.motor_status === 'string' && (
                             <small className={s.reason}>{r.motor_status}</small>
+                          )}
+                          {!!r.repair_cost && !r.cost_issue && (
+                            <small className={s.stage}>Repair Cost · amoCRM</small>
                           )}
                           {!!r.concrete && !report.withConcrete && (
                             <small className={s.reason}>Бетон · вне итогов</small>

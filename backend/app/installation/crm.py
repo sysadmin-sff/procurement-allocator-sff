@@ -33,16 +33,18 @@ FIELDS = dict(
 # Use the numeric Finance field, never the old free-text commission (736453).
 COST_FIELDS = dict(V=785225, X=785227, AB=770803, AD=785229)
 CONCRETE = dict(C=530977, D=770817, E=780877, K=533517, L=533567)
-MOTORIZED = dict(C=FIELDS["C"], D=FIELDS["D"], E=FIELDS["E"], K=785215, L=785211, Q=785219)
+REPAIR_COST = 785483
+MOTOR_COST = 785211
 MOTOR_STATUS = 785213
 MOTOR_SALE = 785217
 MOTOR_INSTALL = 785221
+MOTORIZED = dict(C=FIELDS["C"], D=FIELDS["D"], E=FIELDS["E"], K=785215, L=MOTOR_SALE, Q=785219)
 CRM_FIELDS = (
     set(FIELDS.values())
     | set(CONCRETE.values())
     | set(COST_FIELDS.values())
     | set(MOTORIZED.values())
-    | {MOTOR_STATUS, MOTOR_SALE, MOTOR_INSTALL}
+    | {MOTOR_STATUS, MOTOR_COST, MOTOR_INSTALL, REPAIR_COST}
 )
 ROW_KEY = r"[0-9]+(_beton|_motorized)?"
 EXCLUDED = ("У клиента есть уже бетон (футинг)", "Клиент делает самостоятельно")
@@ -141,16 +143,19 @@ def expand(leads):
             ):
                 continue
             if not suffix:
+                repair = convert("L", values.get(str(REPAIR_COST)))
+                if (repair or 0) > 0:
+                    row["repair_cost"] = repair
                 row["crm_costs"] = {
                     k: convert(k, values.get(str(field_id))) for k, field_id in COST_FIELDS.items()
                 }
             if suffix == "_motorized":
+                if row["L"] is None:
+                    row["L"] = convert("L", values.get(str(MOTOR_COST)))
                 if not status and (row["L"] or 0) <= 0:
                     continue
                 row["F"] = "Motorized"
                 row["motor_status"] = status
-                if row["L"] is None:
-                    row["L"] = convert("L", values.get(str(MOTOR_SALE)))
                 row["crm_costs"] = {"AB": convert("AB", values.get(str(MOTOR_INSTALL)))}
             row["A"] = lead_id + suffix
             if row["C"] and suffix:
@@ -254,6 +259,7 @@ def changes(existing, raw, leads, fresh, keys):
             source["pending"] = True
         elif current:
             source.pop("motor_disabled", None)
+            source.pop("repair_cost", None)
             source.update(current)
             source.pop("unavailable", None)
         else:

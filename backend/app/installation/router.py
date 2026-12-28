@@ -117,7 +117,7 @@ def edit(key: str, body: Edit, db: Session = Depends(get_db)):
     values = validate(body.changes, other, manual)
     if key.endswith("_motorized") and "F" in values:
         raise HTTPException(422, "Тип Motorized определяется сделкой в amoCRM")
-    if not other and not manual and set(values).intersection(MONEY):
+    if not other and not manual and ("F" in values or set(values).intersection(MONEY)):
         row = db.scalar(
             text("""
                 SELECT jsonb_build_object('source', source, 'edits', edits)
@@ -125,6 +125,8 @@ def edit(key: str, body: Edit, db: Session = Depends(get_db)):
             """),
             {"id": key, "v": body.version},
         )
+        if row and "F" in values and row["source"].get("repair_cost"):
+            raise HTTPException(422, "Тип определяется стоимостью ремонта в amoCRM")
         if row and any(
             not accounting_controls(row["source"], row["edits"], k)
             for k in set(values).intersection(crm_candidates(row["source"]))

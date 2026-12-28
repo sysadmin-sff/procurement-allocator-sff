@@ -293,6 +293,20 @@ it('keeps accounting editable and shows CRM differences separately', async () =>
   expect(screen.getByText('CRM $150')).toBeInTheDocument();
 });
 
+it('shows the CRM repair type and blocks conflicting sales from inclusion', async () => {
+  const repair = { id:'id:77', C:'Repair A', F:'Repair', repair_cost:101, L:101, version:1 };
+  open('/installation/projects?month=11', {
+    ...sample, crm:true,
+    months:sample.months.map(m=>({...m,rows:[repair]})),
+    review:[{id:'id:78',C:'Conflict',pending:true,E:'2026-11-01',version:1,
+      reason:'cost',cost_issue:'Structure Cost и Repair Cost'}],
+  });
+  expect(await screen.findByText('Repair Cost · amoCRM')).toBeVisible();
+  expect(screen.queryByLabelText('Тип · Repair A')).toBeNull();
+  expect(screen.getByText(/Structure Cost и Repair Cost/)).toBeVisible();
+  expect(screen.queryByText('Включить в отчёт')).toBeNull();
+});
+
 it('creates extra work without a deal and exposes all 19 source fields', async () => {
   const post = vi.spyOn(http, 'post').mockResolvedValue({ id: 'manual:8' });
   open('/installation/projects?month=11');

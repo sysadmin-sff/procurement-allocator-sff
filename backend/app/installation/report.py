@@ -106,7 +106,14 @@ def work_records(records):
             yield record
             continue
         issue = None
-        if (
+        primary = sources.get(base, {})
+        repair = amount(primary.get("repair_cost"))
+        if repair > 0 and sold(base):
+            issue = (
+                f"Structure Cost ${amount(primary['L']):,.2f} и Repair Cost ${repair:,.2f}. "
+                "Проверьте обе суммы в amoCRM. Вся сделка вне итогов."
+            )
+        elif (
             part == "beton"
             and source.get("unavailable")
             and not sources.get(base, {}).get("unavailable")
@@ -114,7 +121,7 @@ def work_records(records):
             issue = "Проверьте наличие бетонных работ в amoCRM"
         elif part == "beton" and not sold(base):
             issue = "Бетон без стоимости постройки"
-        elif not sold(key):
+        elif not sold(key) and (part or repair <= 0):
             if not part and (sold(base + "_motorized") or sold(base + "_beton")):
                 yield {**record, "excluded": True}
                 continue
@@ -134,7 +141,10 @@ def project(record):
     if record["id"] in INCOME_MARKERS and "L" not in record["edits"] and r.get("L") == 1:
         r["L"] = None
         r["income_marker"] = True
-    if "crm_costs" in record["source"] and str(r.get("A")).isdigit() and amount(r.get("L")) > 0:
+    if amount(r.get("repair_cost")) > 0 and amount(r.get("L")) <= 0:
+        r["F"] = "Repair"
+        r["L"] = r["repair_cost"]
+    elif "crm_costs" in record["source"] and str(r.get("A")).isdigit() and amount(r.get("L")) > 0:
         r["structure"] = True
         if r.get("F") in (None, "", "Motorized", "Бетон"):
             r["F"] = "New Cage"

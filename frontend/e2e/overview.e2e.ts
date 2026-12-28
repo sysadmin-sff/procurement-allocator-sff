@@ -42,6 +42,17 @@ test('annual overview, cumulative totals, monthly drilldown and linked concrete 
   await expect(page.getByRole('table', { name: /Показатели по месяцам/ })).toBeVisible();
 });
 
+test('monthly overhead reduces New Cage profit once in products', async ({ page }) => {
+  const products = page.getByRole('table', { name: 'Продукты', exact: true });
+  await expect(products).not.toContainText('Прочие расходы отдела');
+  await expect(page.getByText(/В расходах New Cage учтено/)).toContainText('$37,200');
+  await page.getByRole('button', { name: 'New Cage', exact: true }).click();
+  const detail = page.getByRole('table', { name: /Показатели по месяцам/ });
+  const january = detail.getByRole('row', { name: /Январь/ });
+  await expect(january).toContainText('$3,100');
+  await expect(january).toContainText('$60,462');
+});
+
 test('multiple products, amount mode and small viewports', async ({ page }, info) => {
   await page.getByRole('checkbox', { name: 'Repair' }).check();
   await page.getByText('Сумма, тыс. $').click();

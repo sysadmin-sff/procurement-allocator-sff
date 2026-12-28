@@ -31,6 +31,14 @@ def test_overview_series_and_shares():
     assert annual["average"]["plan"] == 150 and annual["average"]["L"] == 300
     assert annual["types"]["New Cage"]["countShare"] == 66.67
     assert annual["types"]["New Cage"]["AIShare"] == 61.9
+    product = annual["products"]["New Cage"]
+    assert product["allocated"] == 30 and product["AG"] == 170
+    assert product["AI"] == 230 and product["AIShare"] == 54.76
+    assert product["margin"] == 57.5 and product["AH"] == 42.5
+    assert product["count"] == 2 and product["L"] == 400
+    assert annual["combined"]["products"]["New Cage"]["AIShare"] == 50
+    assert jan["products"]["New Cage"]["AI"] == 50
+    assert feb["products"]["New Cage"]["AI"] == 180
     cage = annual["trends"]["New Cage"]
     assert cage["average"]["AA"] == 30 and cage["annual"]["AA"] == 35
     assert cage["samples"]["AA"] == 2 and cage["months"][2]["AA"] is None
@@ -1018,6 +1026,22 @@ def test_monthly_overhead_is_not_a_project_or_a_margin():
     assert sep["stats"]["AI"] == 74069.04
     assert october["types"][OVERHEAD]["AH"] is None
     assert result["annual"]["types"][OVERHEAD]["AH"] == 3.09
+    assert october["products"]["New Cage"]["AI"] == -543.04
+    assert october["products"]["New Cage"]["margin"] is None
+    assert sep["products"]["Прочее"]["AI"] == -2474
+    for period in [sep, october, result["annual"]]:
+        for view in [period, period["combined"]]:
+            assert OVERHEAD not in view["products"]
+            for key in ("count", "L", "AG", "AI"):
+                assert sum(v[key] for v in view["products"].values()) == pytest.approx(
+                    view["stats"][key]
+                )
+
+    rows[3]["edits"]["L"] = 25
+    summary = report(rows, 2026, [None] * 12)["annual"]
+    assert summary["products"]["Прочая выручка"]["AI"] == 25
+    assert summary["products"]["New Cage"]["AI"] == 76000
+    assert summary["types"][OVERHEAD]["AI"] == -3975
 
 
 def test_only_confirmed_imported_dollar_markers_are_excluded():

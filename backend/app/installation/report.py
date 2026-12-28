@@ -251,6 +251,34 @@ def order_review(rows):
     return [r for key in sorted(periods) for r in order_projects(periods[key])]
 
 
+def product_totals(types, stats):
+    products = {name: item for name, item in types.items() if name != OVERHEAD}
+    overhead = types.get(OVERHEAD)
+    if not overhead:
+        return products
+
+    cage = products["New Cage"].copy()
+    products["New Cage"] = cage
+    # Keep direct costs intact. Only the product's total cost includes overhead.
+    cage["allocated"] = overhead["AG"]
+    cage["AG"] = rounded(amount(cage["AG"]) + amount(overhead["AG"]))
+    cage["AI"] = rounded(amount(cage["L"]) - amount(cage["AG"]))
+    cage["AH"] = ratio(cage, "AG", "L")
+    cage["margin"] = ratio(cage, "AI", "L")
+    if overhead["L"]:
+        products["Прочая выручка"] = dict(
+            total([dict(other=True, L=overhead["L"], AI=overhead["L"])]),
+            rows=overhead["rows"],
+            overhead=True,
+            margin=None,
+            share=overhead["share"],
+        )
+    for item in (cage, products.get("Прочая выручка")):
+        if item:
+            item["AIShare"] = ratio({"part": item["AI"], "all": stats["AI"]}, "part", "all")
+    return products
+
+
 def summarize(group, plan, include_concrete):
     selected = [r for r in group if include_concrete or not r["concrete"]]
     stats = total(selected)
@@ -289,7 +317,7 @@ def summarize(group, plan, include_concrete):
             revenue=ratio({"v": value, **stats}, "v", "L"),
             expense=ratio({"v": value, **stats}, "v", "AG"),
         )
-    return dict(stats=stats, types=types, costs=costs)
+    return dict(stats=stats, types=types, costs=costs, products=product_totals(types, stats))
 
 
 def mean(values):

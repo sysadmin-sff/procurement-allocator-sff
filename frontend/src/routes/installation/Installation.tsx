@@ -12,6 +12,7 @@ type ReviewRow = Values & { id: string; review: string };
 type SummaryValues = {
   stats: Values;
   types: Record<string, Values>;
+  products?: Record<string, Values>;
   costs?: Record<string, Values>;
   cumulative?: Values;
   average?: Values;

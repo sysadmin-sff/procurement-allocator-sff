@@ -359,6 +359,12 @@
   margin-top: 5px;
   padding: 12px 0;
 }
+.allocation {
+  margin: 10px 0 0;
+  font-size: 13px;
+  color: #48657b;
+}
+
 .board .products header {
   justify-content: start;
 }

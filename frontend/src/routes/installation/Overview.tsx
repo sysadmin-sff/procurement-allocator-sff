@@ -321,7 +321,9 @@ export function Overview({
   const [basis, setBasis] = useState('revenue');
   const [cumulative, setCumulative] = useState(false);
   const [expanded, setExpanded] = useState('');
-  const { stats, types, concrete, costs: split } = annual && report.annual ? report.annual : month;
+  const period = annual && report.annual ? report.annual : month;
+  const { stats, concrete, costs: split } = period;
+  const types = period.products ?? period.types;
   const current = annual ? 0 : month.month;
   const chart = { months: report.months, current, choose, openMonth: report.open_month };
   const articles = [...costs, ['other', '', 'Прочее', '#899fac']].map(([k, r, name, color]) => ({
@@ -516,6 +518,9 @@ export function Overview({
               .map(([name, v]) => {
                 const index = products.indexOf(name);
                 const color = inks[index] ?? '#8096a5';
+                const fields = name === 'New Cage'
+                  ? [...detailFields, ['allocated', 'В т. ч. прочее']]
+                  : detailFields;
                 return (
                   <tbody key={name}>
                     <tr>
@@ -564,14 +569,14 @@ export function Overview({
                                 <thead>
                                   <tr>
                                     <th>Месяц</th>
-                                    {detailFields.map(([k, label]) => (
+                                    {fields.map(([k, label]) => (
                                       <th key={k}>{label}</th>
                                     ))}
                                   </tr>
                                 </thead>
                                 <tbody>
                                   {report.months.map((m) => {
-                                    const item = m.types[name];
+                                    const item = (m.products ?? m.types)[name];
                                     return (
                                       <tr key={m.month}>
                                         <th>
@@ -582,7 +587,7 @@ export function Overview({
                                             {m.name}
                                           </button>
                                         </th>
-                                        {detailFields.map(([k]) => (
+                                        {fields.map(([k]) => (
                                           <td key={k}>
                                             {k === 'count' && v.overhead ? '—' : fmt(k, item?.[k])}
                                           </td>
@@ -612,6 +617,11 @@ export function Overview({
             </tfoot>
           </table>
         </div>
+        {!!types['New Cage']?.allocated && (
+          <p className={s.allocation}>
+            В расходах New Cage учтено {fmt('AG', types['New Cage'].allocated)} из статьи «Прочее».
+          </p>
+        )}
         {concrete && !report.withConcrete && (
           <Breakdown title="Бетон отдельно · вне итогов" values={concrete} fields={results} />
         )}

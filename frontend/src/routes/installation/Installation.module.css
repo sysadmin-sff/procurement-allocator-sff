@@ -57,10 +57,7 @@
   min-width: 235px;
 }
 .page p,
-.info,
-.kpis small,
-.kpis span,
-.kpis a {
+.info {
   font-size: 13px;
   color: #546975;
 }
@@ -72,53 +69,16 @@
 .page [role='alert'] {
   color: #a3421e;
 }
-.panel,
-.kpis {
+.panel {
   background: white;
   border: 1px solid #dce5e9;
   border-radius: 14px;
   padding: 18px;
   min-width: 0;
 }
-.kpis {
-  display: grid;
-  gap: 16px;
-  border: none;
-  background: none;
-  grid-template-columns: repeat(4, 1fr);
-  padding: 0;
-}
-.kpis div {
-  display: grid;
-  gap: 6px;
-  padding: 20px 24px;
-  background: white;
-  border: 1px solid #dce5e9;
-  border-radius: 14px;
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-.kpis strong {
-  font-size: clamp(21px, 2vw, 36px);
-  letter-spacing: -1px;
-}
-.kpis div:last-child {
-  background: #104d47;
-  color: white;
-  border: 0;
-}
-.kpis div:last-child :is(span, small) {
-  color: #c9ece5;
-}
-.kpis a,
 .page th button {
   color: #0c7166;
   font-weight: 700;
-}
-.charts {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 16px;
 }
 
 .legend {
@@ -155,13 +115,6 @@
 .chartHeading span {
   color: #586b83;
   font-size: 12px;
-}
-.charts > section,
-.kpis div {
-  box-shadow: 0 2px 4px #102c5010;
-}
-.charts > section:nth-child(3) {
-  grid-column: 1 / -1;
 }
 .timeline {
   overflow-x: auto;
@@ -268,20 +221,9 @@
   background: #10685d;
   color: white;
 }
-@media (max-width: 1100px) {
-  .kpis {
-    grid-template-columns: 1fr 1fr;
-  }
-}
 @media (max-width: 740px) {
-  .charts {
-    grid-template-columns: 1fr;
-  }
   .head h1 {
     width: 100%;
-  }
-  .kpis div {
-    padding: 12px;
   }
   .scroll {
     max-height: 60vh;
@@ -289,30 +231,8 @@
   .panel {
     padding: 12px;
   }
-  .kpis strong {
-    font-size: 18px;
-  }
 }
 
-.kpis div.loss {
-  background: #8d3339;
-}
-.kpis div.loss :is(span, small) {
-  color: #ffe5e5;
-}
-@media (max-width: 1410px) {
-  .charts {
-    grid-template-columns: minmax(0, 1fr);
-  }
-}
-@media (max-width: 440px) {
-  .kpis {
-    gap: 8px;
-  }
-  .kpis strong {
-    font-size: 16px;
-  }
-}
 .variants {
   display: flex;
   gap: 3px;
@@ -333,100 +253,6 @@
   color: #183451;
   font-weight: 700;
 }
-.legacy,
-.overview,
-.detail {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 16px;
-}
-.trio {
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-}
-.legacy svg {
-  width: 100%;
-  max-height: 245px;
-  display: block;
-}
-.legacy text {
-  font-size: 11px;
-  fill: #546975;
-}
-.original {
-  gap: 0;
-  overflow: hidden;
-}
-.original div {
-  border-radius: 0;
-  box-shadow: none;
-}
-.overview {
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  font-size: 13px;
-}
-.overview strong {
-  font-size: clamp(19px, 1.8vw, 30px);
-  letter-spacing: -0.6px;
-  display: block;
-  margin-top: 6px;
-  overflow-wrap: anywhere;
-}
-.overview b {
-  float: right;
-}
-.spark {
-  height: 60px;
-  margin: 10px 0;
-}
-.detail {
-  grid-template-columns: minmax(0, 1fr) minmax(315px, 26%);
-}
-.track {
-  background: #eef1f7;
-  height: 7px;
-  border-radius: 6px;
-  margin-top: 7px;
-  overflow: hidden;
-}
-.track div {
-  height: 100%;
-  border-radius: inherit;
-}
-.matrix {
-  overflow: auto;
-  margin-top: 14px;
-}
-.matrix td,
-.matrix th {
-  padding: 6px 9px;
-  font-size: 12px;
-}
-.matrix .track {
-  height: 4px;
-  margin-top: 2px;
-}
-.matrix .focusRow > * {
-  background: #eef1ff;
-  color: #3634a3;
-  font-weight: 700;
-}
-
-.cost {
-  margin: 24px 0;
-}
-.cost > div:first-child {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-.cost b {
-  margin-left: auto;
-}
-.cost span {
-  color: #53617b;
-  text-align: right;
-  min-width: 55px;
-}
 .page .notice,
 .page td.missing {
   background: #fff5e2;
@@ -441,20 +267,7 @@
   white-space: normal;
 }
 
-@media (max-width: 1150px) {
-  .detail,
-  .trio {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .overview {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-}
 @media (max-width: 740px) {
-  .legacy,
-  .overview {
-    grid-template-columns: minmax(0, 1fr);
-  }
   .variants button {
     padding: 7px;
   }
@@ -465,9 +278,6 @@
   white-space: normal;
   overflow-wrap: anywhere;
   color: #974814;
-}
-.matrix .focusRow td.warning {
-  color: #b32c40;
 }
 
 .page .cellEdit {

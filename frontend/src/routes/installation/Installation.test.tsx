@@ -44,10 +44,59 @@ function open(path: string, data: unknown = sample) {
 afterEach(() => {
   vi.restoreAllMocks();
 });
-it('presents the backend numbers and all five classic charts', async () => {
+it('opens legacy dashboard links with the existing report values', async () => {
   open('/installation?dashboard=classic');
-  expect(await screen.findAllByRole('img')).toHaveLength(5);
+  expect(await screen.findByText('Выполнено работ')).toBeInTheDocument();
+  expect(screen.getByText('Обзор')).toHaveAttribute('aria-pressed', 'true');
   expect(screen.getAllByText('$123.45').length).toBeGreaterThan(0);
+  expect(screen.getByText('Нет плана')).toBeInTheDocument();
+  expect(screen.queryByText(/Классика|Tremor|shadcn/)).toBeNull();
+});
+it('uses the annual backend snapshot for cards, costs and products including concrete', async () => {
+  const annual = {
+    concrete: { AI: 48 },
+    stats: { U: 444, L: 880, progress: 126, AI: -122, Z: 336, AA: 37 },
+    types: { 'New Cage': { L: 321, share: 33 } },
+    combined: { stats: { L: 1098 }, types: { Бетон: { L: 218 } } },
+  };
+  open('/installation?dashboard=overview&month=year', { ...sample, annual });
+  expect(await screen.findByText('126%')).toBeInTheDocument();
+  fireEvent.click(screen.getByText('Бетон отдельно · вне итогов'));
+  expect(screen.getByText('$48')).toBeVisible();
+  fireEvent.click(screen.getByText('План и закупки за период'));
+  expect(screen.getByText('$444')).toBeVisible();
+  expect(screen.getByText('Сверх плана')).toBeInTheDocument();
+  expect(screen.getByText('37%')).toBeInTheDocument();
+  expect(screen.getByText('33%')).toBeInTheDocument();
+  expect(screen.getAllByText('-$122')).toHaveLength(2);
+  const toggle = screen.getByLabelText('Учитывать бетон');
+  fireEvent.click(toggle);
+  expect(screen.getAllByText('$1,098')).toHaveLength(2);
+  expect(screen.getByText('$218')).toBeInTheDocument();
+  expect(screen.queryByText('Бетон отдельно · вне итогов')).toBeNull();
+  fireEvent.click(toggle);
+});
+it('switches product trends and opens monthly expenses without changing the period', async () => {
+  const months = sample.months.map((m) => ({
+    ...m,
+    types: {
+      'New Cage': { AC: 13.15, AB: 455 },
+      Repair: { AC: 24.12, AB: 612 },
+    },
+  }));
+  open('/installation?dashboard=overview&month=2', { ...sample, months });
+  const products = await screen.findByLabelText('Продукт для графиков');
+  expect(products).toHaveValue('New Cage');
+  expect(screen.getAllByText('13.15%')).toHaveLength(12);
+  fireEvent.change(products, { target: { value: 'Repair' } });
+  expect(screen.getAllByText('24.12%')).toHaveLength(12);
+  fireEvent.click(screen.getByText('Сумма, $'));
+  expect(screen.getByTitle('Месяц 2, Монтаж $612')).toHaveAttribute('aria-pressed', 'true');
+  fireEvent.change(products, { target: { value: 'all' } });
+  expect(screen.getByTitle('Месяц 2, Монтаж —')).toHaveAttribute('aria-pressed', 'true');
+  fireEvent.click(screen.getByText('+ Repair'));
+  expect(screen.getAllByText('$612')).toHaveLength(12);
+  expect(screen.getByLabelText('Месяц')).toHaveValue('2');
 });
 it('keeps only changed accounting fields in the update and retains input on conflict', async () => {
   vi.spyOn(http, 'patch').mockRejectedValue(new Error('Конфликт'));
@@ -70,7 +119,7 @@ it('keeps only changed accounting fields in the update and retains input on conf
 });
 it('shows monthly values without hover and changes the period from the chart', async () => {
   open('/installation');
-  const month = await screen.findByRole('button', { name: /Месяц 3, План/ });
+  const month = await screen.findByRole('button', { name: /Месяц 3, План/ }, { timeout: 4000 });
   expect(month).toHaveTextContent('1K');
   fireEvent.click(month);
   expect(screen.getByLabelText('Месяц')).toHaveValue('3');
@@ -101,14 +150,12 @@ it('keeps open projects separate, including unknown years and read-only exceptio
   expect(screen.queryByText(/Started/)).toBeNull();
 });
 it('keeps the chosen period when switching dashboard layouts', async () => {
-  open('/installation?dashboard=classic&month=3');
-  expect(await screen.findAllByRole('img')).toHaveLength(5);
-  fireEvent.click(screen.getByText('Tremor'));
-  expect(await screen.findByText(/Результаты по месяцам/)).toBeInTheDocument();
-  fireEvent.click(screen.getByRole('button', { name: 'Месяц 7' }));
-  fireEvent.click(screen.getByText('shadcn/ui'));
+  open('/installation?dashboard=overview&month=3');
+  fireEvent.click(await screen.findByRole('button', { name: /^Месяц 7,/ }));
+  fireEvent.click(screen.getByText('Как в таблице'));
   expect(screen.getByLabelText('Месяц')).toHaveValue('7');
-  expect(await screen.findAllByRole('img')).toHaveLength(5);
+  fireEvent.click(screen.getByText('Обзор'));
+  expect(screen.getByRole('button', { name: /^Месяц 7,/ })).toHaveAttribute('aria-pressed','true');
 });
 
 it('opens the requested manual field on a CRM project and saves without including it', async () => {

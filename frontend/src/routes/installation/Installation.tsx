@@ -1,16 +1,18 @@
+import { Overview } from './Overview';
+import { fmt, workLabel } from './format';
 import { useLiveRefresh } from '../../hooks/useLiveRefresh';
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { useParams, useSearchParams, Link } from 'react-router-dom';
 import { http } from '../../api/client';
 import s from './Installation.module.css';
 
-type Values = Record<string, number | string | null>;
+export type Values = Record<string, number | string | null>;
 type Row = Values & { id: string; C: string; version: number };
 type ReviewRow = Values & { id: string; review: string };
 type SummaryValues = { stats: Values; types: Record<string, Values> };
 type Period = SummaryValues & { combined?: SummaryValues; concrete?: Values };
-type Month = Period & { month: number; name: string; rows: Row[] };
-type Report = {
+export type Month = Period & { month: number; name: string; rows: Row[] };
+export type Report = {
   year: number;
   years: number[];
   month: number;
@@ -78,141 +80,6 @@ const labels: Record<string, string> = {
   progress: 'Выполнение',
   margin: 'Маржа',
 };
-const cash = new Intl.NumberFormat('en-US', {
-  style: 'currency',
-  currency: 'USD',
-  minimumFractionDigits: 0,
-  maximumFractionDigits: 2,
-});
-function workLabel(type: string, overhead = false) {
-  if (type !== 'Прочее') return type;
-  return overhead ? 'Прочие расходы отдела' : 'Прочие типы работ';
-}
-
-function fmt(key: string, value: Values[string]) {
-  if (value == null || value === '') return '—';
-  if (typeof value === 'string')
-    return ['D', 'E'].includes(key) ? value.split('-').reverse().join('.') : value;
-  if (key.startsWith('n_') || ['count', 'G'].includes(key)) return value.toLocaleString('ru');
-  return ['share', 'progress', 'margin', 'N', 'P', 'W', 'Y', 'AA', 'AC', 'AH'].includes(key)
-    ? value + '%'
-    : cash.format(value);
-}
-const colors = ['#147767', '#527ed2', '#ce7232', '#9366bb'];
-function ClassicChart({
-  title,
-  keys,
-  months,
-  current,
-  choose,
-  bars = false,
-}: {
-  title: string;
-  keys: string[];
-  months: Month[];
-  current: number;
-  choose: (m: number) => void;
-  bars?: boolean;
-}) {
-  const [hover, setHover] = useState<number | null>(null);
-  const [hidden, setHidden] = useState<string[]>([]);
-  const selected = months[(hover ?? current) - 1];
-  const visible = keys.filter((k) => !hidden.includes(k));
-  const vals = months.flatMap((m) => visible.map((k) => Number(m.stats[k] ?? 0)));
-  const max = Math.max(1, ...vals),
-    min = Math.min(0, ...vals);
-  const y = (v: number) => 140 - (125 * (v - min)) / (max - min);
-  const x = (i: number) => 58 + i * 40;
-  return (
-    <section className={s.panel}>
-      <h2>{title}</h2>
-      <div className={s.legend}>
-        <strong>{selected.name}</strong>
-        {keys.map((key, i) => (
-          <button
-            key={key}
-            aria-pressed={!hidden.includes(key)}
-            onClick={() =>
-              setHidden(hidden.includes(key) ? hidden.filter((k) => k !== key) : [...hidden, key])
-            }
-          >
-            <i style={{ background: colors[i] }} />
-            {labels[key]} <b>{fmt(key, selected.stats[key])}</b>
-          </button>
-        ))}
-      </div>
-      <svg viewBox="0 0 530 170" role="img" aria-label={title}>
-        {[max, (max + min) / 2, min].map((v, i) => (
-          <g key={i}>
-            <line x1="40" x2="528" y1={y(v)} y2={y(v)} stroke="#e2e8ea" />
-            <text x="36" textAnchor="end" y={y(v) + 4}>
-              {v.toLocaleString('en-US', { notation: 'compact', maximumFractionDigits: 1 })}
-            </text>
-          </g>
-        ))}
-        <rect x={x(selected.month - 1) - 19} y="6" width="38" height="140" rx="4" fill="#eef3f4" />
-        {keys.map((key, i) =>
-          hidden.includes(key) ? null : (
-            <g key={key} fill={colors[i]}>
-              {!bars && (
-                <path
-                  stroke={colors[i]}
-                  fill="none"
-                  strokeWidth="2.3"
-                  d={months
-                    .map((m, j) =>
-                      m.stats[key] == null
-                        ? ''
-                        : (j === 0 || months[j - 1].stats[key] == null ? 'M' : 'L') +
-                          x(j) +
-                          ' ' +
-                          y(Number(m.stats[key])),
-                    )
-                    .join(' ')}
-                />
-              )}
-              {months.map((m, j) => {
-                const v = m.stats[key];
-                if (v == null) return null;
-                return bars ? (
-                  <rect
-                    key={j}
-                    x={x(j) - 8 + i * 10}
-                    y={Math.min(y(Number(v)), y(0))}
-                    width={keys.length === 1 ? 16 : 9}
-                    height={Math.abs(y(Number(v)) - y(0))}
-                    rx="2"
-                  />
-                ) : (
-                  <circle key={j} cx={x(j)} cy={y(Number(v))} r="3" />
-                );
-              })}
-            </g>
-          ),
-        )}
-        {months.map((m, i) => (
-          <g key={m.month}>
-            <text x={x(i)} y="162" textAnchor="middle">
-              {m.name.slice(0, 3)}
-            </text>
-            <rect
-              x={x(i) - 19}
-              width="39"
-              y="0"
-              height="168"
-              fill="transparent"
-              cursor="pointer"
-              onMouseEnter={() => setHover(m.month)}
-              onMouseLeave={() => setHover(null)}
-              onClick={() => choose(m.month)}
-            />
-          </g>
-        ))}
-      </svg>
-    </section>
-  );
-}
-const Tremor = lazy(() => import('./TremorOverview'));
 const Chart = lazy(() => import('./MonthlyChart'));
 function SheetDashboard({
   report,
@@ -1365,22 +1232,20 @@ export function Installation() {
     setParams(next);
   };
   const title = view === 'projects' ? 'Проекты' : view === 'data' ? 'Data' : 'Показатели монтажа';
-  const dashboard = params.get('dashboard') || 'sheet';
-  const sheet = dashboard === 'sheet' && view !== 'projects' && view !== 'data';
-  const allYear = sheet && period === 'year' && !!report.annual;
-  const classic = dashboard === 'classic';
-  const metrics = ['plan', 'L', 'count', 'AI'];
+  const isDashboard = view !== 'projects' && view !== 'data';
+  const dashboard = ['overview', 'classic', 'shadcn', 'tremor'].includes(params.get('dashboard') ?? '')
+    ? 'overview'
+    : 'sheet';
+  const allYear = isDashboard && period === 'year' && !!report.annual;
   return (
     <div className={s.page}>
       <div className={s.head}>
         <h1>{title}</h1>
-        {view !== 'projects' && view !== 'data' && (
+        {isDashboard && (
           <div className={s.variants} role="group" aria-label="Вид дашборда">
             {[
               ['sheet', 'Как в таблице'],
-              ['classic', 'Классика'],
-              ['shadcn', 'shadcn/ui'],
-              ['tremor', 'Tremor'],
+              ['overview', 'Обзор'],
             ].map(([key, name]) => (
               <button
                 key={key}
@@ -1400,7 +1265,7 @@ export function Installation() {
           aria-label="Год"
           value={report.year}
           disabled={['waiting', 'review', 'permit', 'repeated', 'trash', 'search', 'incoming', 'undated'].includes(scope)}
-          onChange={(e) => choose(scope === 'year' ? scope : month.month, Number(e.target.value))}
+          onChange={(e) => choose(allYear || scope === 'year' ? 'year' : month.month, Number(e.target.value))}
         >
           {report.years.map((y) => (
             <option key={y}>{y}</option>
@@ -1411,7 +1276,7 @@ export function Installation() {
           value={allYear ? 'year' : scope === 'month' ? month.month : scope}
           onChange={(e) => choose(e.target.value)}
         >
-          {sheet && report.annual && <option value="year">Весь год</option>}
+          {isDashboard && report.annual && <option value="year">Весь год</option>}
           {view === 'projects' && (
             <>
               <option value="year">Весь год</option>
@@ -1524,117 +1389,10 @@ export function Installation() {
           </section>
           <Summary month={month} />
         </>
+      ) : dashboard === 'sheet' ? (
+        <SheetDashboard report={report} month={month} annual={allYear} choose={choose} />
       ) : (
-        <>
-          {sheet ? (
-            <SheetDashboard report={report} month={month} annual={allYear} choose={choose} />
-          ) : dashboard === 'tremor' ? (
-            <Suspense fallback={<div>Загрузка сводки…</div>}>
-              <Tremor
-                months={report.months}
-                current={month.month}
-                year={report.year}
-                choose={choose}
-                fmt={fmt}
-                labels={labels}
-              />
-            </Suspense>
-          ) : (
-            <>
-              <section className={classic ? s.kpis + ' ' + s.original : s.kpis}>
-                {metrics.map((k, i) => (
-                  <div key={k} className={k === 'AI' && Number(month.stats.AI) < 0 ? s.loss : undefined}>
-                    <span>{['План на месяц', 'Факт за месяц', 'Завершено проектов', 'Прибыль'][i]}</span>
-                    <strong>{fmt(k, month.stats[k])}</strong>
-                    {i === 2 ? (
-                      <Link to={'/installation/projects?year=' + report.year + '&month=' + month.month}>
-                        Открыть реестр →
-                      </Link>
-                    ) : (
-                      <small>
-                        {
-                          [
-                            month.name,
-                            month.stats.progress == null
-                              ? 'Нет данных о выполнении'
-                              : fmt('progress', month.stats.progress) + ' от плана',
-                            '',
-                            month.stats.margin == null
-                              ? 'Маржа не рассчитана'
-                              : 'Маржа ' + fmt('margin', month.stats.margin),
-                          ][i]
-                        }
-                      </small>
-                    )}
-                  </div>
-                ))}
-              </section>
-              {classic ? (
-                <>
-                  <div className={s.legacy}>
-                    <ClassicChart
-                      title="План и факт, $"
-                      keys={['plan', 'L']}
-                      months={report.months}
-                      current={month.month}
-                      choose={choose}
-                      bars
-                    />
-                    <ClassicChart
-                      title="Выполненные проекты"
-                      keys={['count']}
-                      months={report.months}
-                      current={month.month}
-                      choose={choose}
-                      bars
-                    />
-                  </div>
-                  <Summary month={month} />
-                  <div className={s.legacy + ' ' + s.trio}>
-                    {[
-                      ['Доход, расход и прибыль, $', 'L', 'AG', 'AI'],
-                      ['Доля затрат, %', 'AH', 'Y', 'AA', 'AC'],
-                      ['Затраты по статьям, $', 'AG', 'X', 'Z', 'AB'],
-                    ].map(([title, ...keys]) => (
-                      <ClassicChart
-                        key={title}
-                        title={title}
-                        keys={keys}
-                        months={report.months}
-                        current={month.month}
-                        choose={choose}
-                      />
-                    ))}
-                  </div>
-                </>
-              ) : (
-                <Suspense fallback={<div>Загрузка графиков…</div>}>
-                  <div className={s.charts}>
-                    {[
-                      ['План и факт', 'plan', 'L'],
-                      ['Завершённые проекты', 'count'],
-                      ['Доход, расход и прибыль', 'L', 'AG', 'AI'],
-                      ['Доля затрат в доходе', 'AH', 'Y', 'AA', 'AC'],
-                      ['Затраты по статьям', 'AG', 'X', 'Z', 'AB'],
-                    ].map(([title, ...keys]) => (
-                      <Chart
-                        key={title}
-                        title={title}
-                        keys={keys}
-                        months={report.months}
-                        current={month.month}
-                        choose={choose}
-                        labels={labels}
-                        fmt={fmt}
-                      />
-                    ))}
-                  </div>
-                </Suspense>
-              )}
-            </>
-          )}
-          {!sheet && !classic && <Summary month={month} />}
-        </>
+        <Overview report={report} month={month} annual={allYear} choose={choose} />
       )}
       <p>
         По дате окончания проекта · USD. Проекты без указанного типа показаны в группе «Без типа».

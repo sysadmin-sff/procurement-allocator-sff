@@ -37,11 +37,23 @@ it.each([
   open(path);
   const primary = within(screen.getByRole('navigation', { name: 'Разделы' }));
   expect(primary.getByRole('link', { current: 'page' })).toHaveTextContent(section);
-  expect(primary.getAllByRole('link')).toHaveLength(5);
+  expect(primary.getAllByRole('link')).toHaveLength(6);
   const secondary = within(screen.getByRole('navigation', { name: section }));
   expect(secondary.getByRole('link', { current: 'page' })).toHaveTextContent(page);
   if (section !== 'Закупки')
     expect(screen.queryByRole('link', { name: 'Поставщики' })).not.toBeInTheDocument();
+});
+it.each(['admin', 'superadmin'] as const)('opens payments as a standalone section for %s', async (role) => {
+  open('/gantt', role);
+  const primary = within(screen.getByRole('navigation', { name: 'Разделы' }));
+  const payments = primary.getByRole('link', { name: 'Расписание оплат' });
+  const gantt = within(screen.getByRole('navigation', { name: 'Гант' }));
+  expect(gantt.queryByRole('link', { name: 'Расписание оплат' })).not.toBeInTheDocument();
+  await userEvent.setup().click(payments);
+  expect(primary.getByRole('link', { current: 'page' })).toBe(payments);
+  expect(screen.getByLabelText('Перейти в раздел')).toHaveValue('/gantt/payments');
+  expect(screen.getAllByRole('navigation')).toHaveLength(1);
+  expect(document.title).toBe('Расписание оплат · Screen Factory Florida');
 });
 it('shows admin only the PM indicators page', () => {
   open('/pm', 'admin');

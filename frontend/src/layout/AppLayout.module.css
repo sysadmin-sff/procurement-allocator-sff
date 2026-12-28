@@ -89,7 +89,7 @@
 .avatar {
   display: none;
 }
-@media (max-width: 1320px) {
+@media (max-width: 1390px) {
   .topbar {
     gap: 10px;
     padding-inline: 18px;
@@ -101,7 +101,7 @@
     height: 22px;
   }
 }
-@media (max-width: 1190px) {
+@media (max-width: 1250px) {
   .shell .userBlock {
     gap: 6px;
   }

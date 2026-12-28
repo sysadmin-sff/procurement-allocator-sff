@@ -69,7 +69,7 @@ export function AppLayout() {
         <nav className={styles.nav} aria-label="Разделы">
           {visible.map((section) => (
             <Link
-              key={section.id}
+              key={section.to}
               to={section.to}
               className={styles.navItem}
               aria-current={section === current ? 'page' : undefined}
@@ -103,7 +103,7 @@ export function AppLayout() {
             </option>
           )}
           {visible.map((s) => (
-            <option key={s.id} value={s.to}>
+            <option key={s.to} value={s.to}>
               {s.label}
             </option>
           ))}
@@ -150,7 +150,7 @@ export function AppLayout() {
           </button>
         </div>
       </header>
-      {current && (
+      {current && current.pages.length > 0 && (
         <nav className={styles.subnav} aria-label={current.label}>
           {current.pages.map((item) => (
             <Link

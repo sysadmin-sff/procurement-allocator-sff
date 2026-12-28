@@ -1239,9 +1239,7 @@ export function Installation() {
   };
   const title = view === 'projects' ? 'Проекты' : view === 'data' ? 'Data' : 'Показатели монтажа';
   const isDashboard = view !== 'projects' && view !== 'data';
-  const dashboard = ['overview', 'classic', 'shadcn', 'tremor'].includes(params.get('dashboard') ?? '')
-    ? 'overview'
-    : 'sheet';
+  const dashboard = params.get('dashboard') === 'sheet' ? 'sheet' : 'overview';
   const allYear = isDashboard && period === 'year' && !!report.annual;
   return (
     <div className={s.page}>
@@ -1250,8 +1248,8 @@ export function Installation() {
         {isDashboard && (
           <div className={s.variants} role="group" aria-label="Вид дашборда">
             {[
-              ['sheet', 'Как в таблице'],
               ['overview', 'Обзор'],
+              ['sheet', 'Как в таблице'],
             ].map(([key, name]) => (
               <button
                 key={key}

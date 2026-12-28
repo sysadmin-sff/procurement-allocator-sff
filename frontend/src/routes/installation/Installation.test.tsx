@@ -44,6 +44,16 @@ function open(path: string, data: unknown = sample) {
 afterEach(() => {
   vi.restoreAllMocks();
 });
+it('opens the overview first by default', async () => {
+  open('/installation');
+  const group = await screen.findByRole('group', { name: 'Вид дашборда' });
+  const buttons = group.querySelectorAll('button');
+  expect(buttons[0]).toHaveTextContent('Обзор');
+  expect(buttons[0]).toHaveAttribute('aria-pressed', 'true');
+  expect(buttons[1]).toHaveTextContent('Как в таблице');
+  expect(buttons[1]).toHaveAttribute('aria-pressed', 'false');
+});
+
 it('opens legacy dashboard links with the existing report values', async () => {
   open('/installation?dashboard=classic');
   expect(await screen.findByText('Выполнено работ')).toBeInTheDocument();
@@ -118,7 +128,7 @@ it('keeps only changed accounting fields in the update and retains input on conf
   expect(input).toHaveValue('15.25');
 });
 it('shows monthly values without hover and changes the period from the chart', async () => {
-  open('/installation');
+  open('/installation?dashboard=sheet');
   const month = await screen.findByRole('button', { name: /Месяц 3, План/ }, { timeout: 4000 });
   expect(month).toHaveTextContent('1K');
   fireEvent.click(month);
@@ -304,7 +314,7 @@ it('switches the annual sheet totals without changing the original project data'
     concrete: { AI: 42 },
     combined: { stats: { AI: 1029 }, types: { Бетон: { AI: 42 } } },
   };
-  open('/installation?month=year', { ...sample, annual });
+  open('/installation?dashboard=sheet&month=year', { ...sample, annual });
   expect(await screen.findByText('$987')).toBeInTheDocument();
   const checkbox = screen.getByLabelText('Учитывать бетон');
   fireEvent.click(checkbox);
@@ -348,7 +358,7 @@ it('separates comparisons from the permit list and shows accounting gaps', async
 
 it('labels monthly overhead as a share of period revenue without a project margin', async () => {
   const overhead = { overhead: true, rows: 1, L: 0, AG: 3456.96, AH: 2.67, AI: -3456.96 };
-  open('/installation?month=9', {
+  open('/installation?dashboard=sheet&month=9', {
     ...sample,
     months: sample.months.map((m) => ({
       ...m, types: { 'Прочие расходы отдела': overhead, Прочее: { rows: 0 } },
@@ -365,7 +375,7 @@ it('distinguishes miscellaneous work and monthly overhead in both dashboard tabl
     Прочее: { count: 1, rows: 1, L: 2023 },
     'Прочие расходы отдела': { overhead: true, rows: 1, AG: 2734.66 },
   };
-  open('/installation?month=11', {
+  open('/installation?dashboard=sheet&month=11', {
     ...sample, months: sample.months.map((m) => ({ ...m, types })),
   });
   expect(await screen.findAllByText('Прочие типы работ', { selector: 'th' })).toHaveLength(2);

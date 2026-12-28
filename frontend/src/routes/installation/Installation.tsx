@@ -9,11 +9,19 @@ import s from './Installation.module.css';
 export type Values = Record<string, number | string | null>;
 type Row = Values & { id: string; C: string; version: number };
 type ReviewRow = Values & { id: string; review: string };
-type SummaryValues = { stats: Values; types: Record<string, Values> };
+type SummaryValues = {
+  stats: Values;
+  types: Record<string, Values>;
+  costs?: Record<string, Values>;
+  cumulative?: Values;
+  average?: Values;
+  trends?: Record<string, {months: Values[]; annual: Values; average: Values; samples: Values}>;
+};
 type Period = SummaryValues & { combined?: SummaryValues; concrete?: Values };
 export type Month = Period & { month: number; name: string; rows: Row[] };
 export type Report = {
   year: number;
+  open_month?: number | null;
   years: number[];
   month: number;
   updated: string | null;
@@ -1240,9 +1248,14 @@ export function Installation() {
   const title = view === 'projects' ? 'Проекты' : view === 'data' ? 'Data' : 'Показатели монтажа';
   const isDashboard = view !== 'projects' && view !== 'data';
   const dashboard = params.get('dashboard') === 'sheet' ? 'sheet' : 'overview';
-  const allYear = isDashboard && period === 'year' && !!report.annual;
+  const overview = isDashboard && dashboard === 'overview';
+  const allYear = isDashboard && (period === 'year' || (!period && overview)) && !!report.annual;
+  const toggleConcrete = (value: boolean) => {
+    setCombined(value);
+    sessionStorage.setItem('installation.concrete', value ? '1' : '0');
+  };
   return (
-    <div className={s.page}>
+    <div className={overview ? s.page + ' ' + s.overviewPage : s.page}>
       <div className={s.head}>
         <h1>{title}</h1>
         {isDashboard && (
@@ -1257,6 +1270,7 @@ export function Installation() {
                 onClick={() => {
                   const next = new URLSearchParams(params);
                   next.set('dashboard', key);
+                  if (!period) next.set('month', allYear ? 'year' : String(month.month));
                   setParams(next);
                 }}
               >
@@ -1316,10 +1330,7 @@ export function Installation() {
           <input
             type="checkbox"
             checked={combined}
-            onChange={(e) => {
-              setCombined(e.target.checked);
-              sessionStorage.setItem('installation.concrete', e.target.checked ? '1' : '0');
-            }}
+            onChange={(e) => toggleConcrete(e.target.checked)}
           />
           Учитывать бетон
         </label>
@@ -1396,7 +1407,7 @@ export function Installation() {
       ) : dashboard === 'sheet' ? (
         <SheetDashboard report={report} month={month} annual={allYear} choose={choose} />
       ) : (
-        <Overview report={report} month={month} annual={allYear} choose={choose} />
+        <Overview report={report} month={month} annual={allYear} choose={choose} toggleConcrete={toggleConcrete} />
       )}
       <p>
         По дате окончания проекта · USD. Проекты без указанного типа показаны в группе «Без типа».

@@ -362,6 +362,7 @@ def get_report(
         year=year,
         years=sorted({year, now.year, *years, *review_years}, reverse=True),
         month=now.month,
+        open_month=now.month if now.year == year else None,
         updated=updated,
         crm=bool(crm_at),
         stale=not updated

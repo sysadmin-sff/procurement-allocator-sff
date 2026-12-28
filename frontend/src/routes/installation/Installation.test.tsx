@@ -95,16 +95,17 @@ it('switches product trends and opens monthly expenses without changing the peri
     },
   }));
   open('/installation?dashboard=overview&month=2', { ...sample, months });
-  const products = await screen.findByLabelText('Продукт для графиков');
-  expect(products).toHaveValue('New Cage');
+  const products = await screen.findByRole('checkbox',{name:'New Cage'});
+  expect(products).toBeChecked();
   expect(screen.getAllByText('13.15%')).toHaveLength(12);
-  fireEvent.change(products, { target: { value: 'Repair' } });
+  fireEvent.click(products);
+  fireEvent.click(screen.getByRole('checkbox',{name:'Repair'}));
   expect(screen.getAllByText('24.12%')).toHaveLength(12);
-  fireEvent.click(screen.getByText('Сумма, $'));
+  fireEvent.click(screen.getByText('Сумма, тыс. $'));
   expect(screen.getByTitle('Месяц 2, Монтаж $612')).toHaveAttribute('aria-pressed', 'true');
-  fireEvent.change(products, { target: { value: 'all' } });
+  fireEvent.click(screen.getByText('Весь отдел'));
   expect(screen.getByTitle('Месяц 2, Монтаж —')).toHaveAttribute('aria-pressed', 'true');
-  fireEvent.click(screen.getByText('+ Repair'));
+  fireEvent.click(screen.getByRole('button',{name:'Repair'}));
   expect(screen.getAllByText('$612')).toHaveLength(12);
   expect(screen.getByLabelText('Месяц')).toHaveValue('2');
 });
@@ -161,11 +162,11 @@ it('keeps open projects separate, including unknown years and read-only exceptio
 });
 it('keeps the chosen period when switching dashboard layouts', async () => {
   open('/installation?dashboard=overview&month=3');
-  fireEvent.click(await screen.findByRole('button', { name: /^Месяц 7,/ }));
+  fireEvent.click(await screen.findByRole('button', { name: /^Месяц 7, Факт/ }));
   fireEvent.click(screen.getByText('Как в таблице'));
   expect(screen.getByLabelText('Месяц')).toHaveValue('7');
   fireEvent.click(screen.getByText('Обзор'));
-  expect(screen.getByRole('button', { name: /^Месяц 7,/ })).toHaveAttribute('aria-pressed','true');
+  expect(screen.getByRole('button', { name: /^Месяц 7, Факт/ })).toHaveAttribute('aria-pressed','true');
 });
 
 it('opens the requested manual field on a CRM project and saves without including it', async () => {

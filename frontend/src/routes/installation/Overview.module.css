@@ -14,7 +14,7 @@
   grid-template-columns: 1.6fr 1.05fr 1fr 1fr;
 }
 .split {
-  grid-template-columns: minmax(0, 1.75fr) minmax(365px, 1fr);
+  grid-template-columns: minmax(0, 1.78fr) minmax(365px, 1fr);
 }
 .board article,
 .board section:not(.cards) {
@@ -30,7 +30,7 @@
   justify-content: space-between;
   gap: 10px;
   font-weight: 600;
-  min-height: 155px;
+  min-height: 135px;
 }
 .board strong {
   display: block;
@@ -63,7 +63,7 @@
 }
 .dial {
   width: 32%;
-  max-width: 132px;
+  max-width: 106px;
   color: #78efd1;
 }
 .dial svg,
@@ -131,136 +131,418 @@
 .legend span:first-child {
   color: #087767;
 }
-.tabs {
-  gap: 3px;
+
+.board {
+  color: #0e2d41;
 }
-.board .tabs button,
-.board tbody button {
-  background: transparent;
+.board section:not(.cards),
+.board article {
+  box-shadow: 0 2px 5px #153e4905;
+}
+.board header {
+  gap: 12px;
+  min-height: 32px;
+}
+.board header h2 {
+  color: #092639;
+  font-size: 18px;
+  letter-spacing: -0.4px;
+}
+.board header > :last-child {
+  margin-left: auto;
+}
+.board header select,
+.segment,
+.filters label:has(:checked),
+.filters button[aria-pressed='true'] {
+  background: #eef4f5;
   border: none;
-  font-weight: 600;
-  padding: 7px;
-  color: #536a75;
+  border-radius: 10px;
 }
-.tabs button[aria-pressed='true'] {
-  background: #e4f5f1;
-  color: #076758;
+.segment,
+.filters,
+.filters label {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  flex-wrap: wrap;
+}
+.segment {
+  padding: 3px;
+}
+.board .segment button,
+.board .tabs button,
+.board .filters button,
+.board .filters label {
+  font: inherit;
+  cursor: pointer;
+  border: none;
+  padding: 5px 10px;
+  background: transparent;
+  white-space: nowrap;
+}
+.board .segment button[aria-pressed='true'] {
+  background: white;
+  color: #06313c;
+  font-weight: 750;
+  box-shadow: 0 1px 4px #13343a19;
+}
+.board .tabs {
+  gap: clamp(8px, 1.6cqw, 28px);
+  font-size: 15px;
+}
+.board .tabs button {
+  padding: 6px 0;
+  border-bottom: 3px solid transparent;
+  border-radius: 0;
+}
+.board .tabs button[aria-pressed='true'] {
+  border-color: #058474;
+  color: #0f2838;
+  font-weight: 750;
+}
+.board button:hover,
+.board .filters label:hover {
+  color: #087c70;
+  background: #edf8f6;
+}
+.board button:focus-visible {
+  outline: 2px solid #416ad5;
+  outline-offset: -2px;
 }
 .legend {
-  margin: 14px 0;
+  margin: 10px 0 4px;
+  min-height: 28px;
+}
+.legend span {
+  padding: 5px 10px;
+  border-radius: 6px;
+  background: #e4f5f0;
+  color: #006c61;
+}
+.legend small {
+  margin-left: auto;
+  font-size: 13px;
+}
+.legend i,
+.row i,
+.trends i:not(.point) {
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+  display: inline-block;
+  margin-right: 8px;
+  background: #087c70;
+}
+.legend span:nth-of-type(2) {
+  background: #edf2ff;
+  color: #345ac3;
+}
+.legend span:nth-of-type(2) i {
+  height: 9px;
+  width: 9px;
+  border-radius: 50%;
+  border: 2px solid #416ad5;
+  background: white;
 }
 .scroll {
   overflow: auto;
   max-width: 100%;
-}
-.bars {
-  display: flex;
-  min-width: 530px;
-  gap: 2px;
-}
-.board .bars button {
-  padding: 6px 0;
-  flex: 1;
   min-width: 0;
-  font-size: 11px;
-  color: #526975;
-  border: none;
-  display: grid;
-  gap: 8px;
 }
-.bars button[aria-pressed='true'] {
-  background: #e4f5f1;
-  color: #07574e;
+.frame {
+  min-width: 580px;
+  padding: 31px 6px 40px 47px;
 }
 .plot {
-  height: 178px;
-  display: flex;
-  justify-content: center;
-  gap: 2px;
-  background: repeating-linear-gradient(#e6ecee 0 1px, transparent 1px 25%);
-}
-.plot span {
   position: relative;
-  width: 33%;
-  max-width: 28px;
+  display: flex;
+  height: 200px;
+  isolation: isolate;
 }
-.plot i {
+.plot svg,
+.grid {
   position: absolute;
-  left: 0;
-  right: 0;
-  border-radius: 3px;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
 }
-.board details {
-  max-width: 100%;
-  line-height: 1.5;
+.plot svg {
+  z-index: 2;
+  overflow: visible;
 }
-.board summary {
-  cursor: pointer;
-  border: 1px solid #cddbdd;
+.grid {
+  border-top: 1px dashed #dce8ee;
+  height: 0;
+  color: #5a7484;
+  font-size: 12px;
+}
+.grid span {
+  position: absolute;
+  right: calc(100% + 8px);
+  transform: translateY(-50%);
+}
+.board .plot button {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  background: transparent;
+  border: none;
+  font-size: 12px;
+  font-weight: 700;
+  color: #124650;
+}
+.board .plot button:hover,
+.board .plot button[aria-pressed='true'] {
+  background: #1279670a;
+}
+.plot button span,
+.plot b,
+.point,
+.bar {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  white-space: nowrap;
+}
+.plot button span {
+  top: calc(100% + 10px);
+}
+.plot button[aria-pressed='true'] span {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+.plot b {
+  z-index: 3;
+  text-shadow:
+    0 0 3px white,
+    1px 1px white,
+    -1px -1px white;
+}
+.bar {
+  width: 58%;
+  max-width: 48px;
+  border-radius: 5px 5px 0 0;
+}
+.point {
+  width: 11px;
+  height: 11px;
+  border: 2px solid;
   border-radius: 50%;
-  width: 22px;
-  text-align: center;
-  list-style: none;
+  transform: translate(-50%, -50%);
+  z-index: 3;
 }
 .strip {
   display: flex;
-  height: 10px;
+  gap: 2px;
+  background: #f1f5f6;
+  height: 13px;
+  border-radius: 5px;
   overflow: hidden;
-  border-radius: 6px;
-  margin: 18px 0 9px;
-  background: #eef3f4;
+  margin: 14px 0 9px;
 }
 .row {
   display: grid;
-  grid-template-columns: 1fr auto 64px;
-  gap: 6px;
+  grid-template-columns: minmax(110px, 1fr) auto minmax(66px, 19%);
   text-align: right;
-  padding: 11px 0;
-  border-bottom: 1px solid #e6ecee;
-  font-size: 13px;
+  gap: 8px;
+  padding: 10px 0;
+  align-items: center;
 }
 .row > :first-child {
   text-align: left;
 }
-.row i {
-  display: inline-block;
-  border-radius: 3px;
-  width: 10px;
-  height: 10px;
-  margin-right: 8px;
+.row:has(> b) {
+  border-top: 1px solid #dce7ee;
+  margin-top: 5px;
+  padding: 12px 0;
 }
-.commission {
-  margin-top: 12px;
+.board .products header {
+  justify-content: start;
 }
 .board table {
-  margin-top: 14px;
+  margin-top: 6px;
+  min-width: 730px;
+  width: 100%;
+  border-collapse: collapse;
   font-size: 14px;
 }
-.board tbody button {
-  color: #076758;
+.board table :is(td, th) {
+  text-align: right;
+  padding: 8px 5px;
+  border-bottom: 1px solid #e1ebee;
+  white-space: nowrap;
+  background: white;
+  color: inherit;
+}
+.board table th:first-child {
+  text-align: left;
+  padding-left: 0;
+}
+.board table thead th {
+  color: #587083;
+  font-weight: 500;
+}
+.board tbody th button {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 0;
+  background: none;
+  border: none;
+  font-weight: 750;
+  color: inherit;
+}
+.board tbody th button svg {
+  border-radius: 8px;
+}
+.board tbody th button span {
+  color: #68828f;
+  font-size: 15px;
+}
+.board .pct {
+  font-size: 13px;
+  color: #59718a;
+  font-weight: 400;
 }
 .track {
-  display: inline-block;
-  background: #edf4f2;
-  width: 60px;
-  margin-left: 10px;
+  width: 116px;
+  height: 4px;
+  margin: 4px 0 0 auto;
   border-radius: 3px;
   overflow: hidden;
+  display: block;
+  background: #eef3f5;
 }
 .track i {
   display: block;
-  height: 6px;
-  background: #07896b;
+  height: 100%;
 }
 .board tfoot {
+  font-weight: 750;
+}
+.board .breakdown {
+  display: inline-block;
+  margin-right: 20px;
+  vertical-align: top;
+}
+.board .breakdown[open] {
+  display: block;
+}
+.dynamics {
+  min-width: 0;
+  margin-top: 8px;
+}
+.board .dynamics > header {
+  margin-bottom: 14px;
+}
+.filters {
+  margin: auto;
+  gap: 6px;
+}
+.board .filters input {
+  min-width: 0;
+  width: 16px;
+  height: 16px;
+  accent-color: #087c70;
+  margin: 0 4px 0 0;
+}
+.board .filters label:has(:checked),
+.board .filters button[aria-pressed='true'] {
+  color: #006a60;
+  background: #ddf2ed;
+  border-radius: 7px;
   font-weight: 700;
-  background: #e4f5f1;
+}
+.trends .point {
+  width: 9px;
+  height: 9px;
+}
+.trends .plot button {
+  font-weight: 500;
+  font-size: 11.5px;
+}
+.trends .plot b {
+  font-weight: 800;
+}
+.trends .frame {
+  padding-top: 33px;
+  min-width: 555px;
+}
+.trends .summary {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  color: #577184;
+  font-size: 13px;
+  margin: 10px 0 0;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.summary b {
+  font-size: 26px;
+  line-height: 1.4;
+  letter-spacing: -0.6px;
+  margin-right: 6px;
+}
+.summary > div:last-child {
+  padding: 7px 12px;
+  border: 1px solid;
+  border-radius: 10px;
+  font-weight: 600;
+}
+.summary > div:last-child b {
+  font-size: 18px;
+}
+.dynamics p {
+  margin-bottom: 0;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+}
+.partial {
+  color: #995116;
+}
+@container (max-width:1220px) {
+  .trends {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .board .tabs {
+    font-size: 13px;
+    gap: 10px;
+  }
+}
+@container (max-width:1020px) {
+  .split {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@container (max-width:620px) {
+  .row {
+    font-size: 12px;
+    gap: 3px;
+    grid-template-columns: 1fr auto 56px;
+  }
+  .board header > :last-child {
+    margin-left: 0;
+  }
+  .board .tabs {
+    flex-wrap: wrap;
+  }
+  .filters {
+    margin: 0;
+  }
+  .board header h2 {
+    font-size: 16px;
+  }
 }
 .loss {
   color: #b64839;
 }
 .trends {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 610px), 1fr));
 }
 @container (max-width:1100px) {
   .cards {
@@ -299,11 +581,11 @@
 }
 
 .board .breakdown {
-  border-top: 1px solid #e6ecee;
   padding-top: 12px;
-  margin-top: 12px;
+  margin-top: 0;
 }
 .board .breakdown summary {
+  list-style-position: inside;
   list-style: disclosure-closed;
   color: #076758;
   width: auto;
@@ -341,4 +623,118 @@
 }
 .board td[colspan] button[aria-pressed='true'] {
   background: #e4f5f1;
+}
+.board .products .productTable > thead th {
+  background: white;
+  font-size: 14px;
+}
+.board .products .productTable > tbody > tr > :is(td, th) {
+  font-size: 14px;
+}
+.board .breakdown[open] summary,
+.board .breakdown summary {
+  list-style-position: inside;
+}
+.board .breakdown + .breakdown {
+  margin-left: 10px;
+}
+.board .dynamics header {
+  font-size: 14px;
+}
+.board .dynamics .summary {
+  font-weight: 500;
+}
+.board .dynamics .summary > div:last-child::before {
+  content: '';
+  display: inline-block;
+  width: 24px;
+  vertical-align: middle;
+  border-top: 2px dashed;
+  margin-right: 7px;
+}
+@container (max-width: 750px) {
+  .board .productTable {
+    min-width: 0;
+    display: block;
+  }
+  .productTable > thead {
+    display: none;
+  }
+  .productTable > :is(tbody, tfoot) {
+    display: block;
+  }
+  .productTable > :is(tbody, tfoot) > tr {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    border-bottom: 1px solid #e1ebee;
+    padding: 7px 0;
+  }
+  .board .products .productTable > :is(tbody, tfoot) > tr > :is(th, td) {
+    position: static;
+    border: none;
+    padding: 4px 0;
+    max-width: none;
+    white-space: normal;
+    font-size: 13px;
+    text-align: left;
+  }
+  .productTable > :is(tbody, tfoot) > tr > :is(th, td[colspan]) {
+    grid-column: 1/-1;
+    min-width: 0;
+  }
+  .productTable > :is(tbody, tfoot) > tr > td::before {
+    display: block;
+    font-size: 12px;
+    color: #587083;
+    font-weight: 500;
+  }
+  .productTable > :is(tbody, tfoot) > tr > td:nth-child(2)::before {
+    content: 'Количество';
+  }
+  .productTable > :is(tbody, tfoot) > tr > td:nth-child(3)::before {
+    content: 'Объём работ';
+  }
+  .productTable > :is(tbody, tfoot) > tr > td:nth-child(4)::before {
+    content: 'Прибыль';
+  }
+  .productTable > :is(tbody, tfoot) > tr > td:nth-child(5)::before {
+    content: 'Маржа';
+  }
+  .track {
+    margin-left: 0;
+  }
+  .board .breakdown + .breakdown {
+    margin-left: 0;
+  }
+  .board .frame {
+    min-width: 0;
+    padding-left: 32px;
+    padding-right: 0;
+  }
+  .board .plot button,
+  .board .grid {
+    font-size: 10px;
+  }
+  .board .plot b {
+    font-size: 10px;
+  }
+  .board
+    .trends
+    .plot
+    button:nth-of-type(even):not(:hover):not(:focus-visible):not([aria-pressed='true'])
+    b {
+    visibility: hidden;
+  }
+  .board .plot button span {
+    font-size: 9px;
+  }
+  .board .plot button:hover,
+  .board .plot button:focus-visible {
+    z-index: 4;
+  }
+  .board .plot button:hover b,
+  .board .plot button:focus-visible b {
+    background: white;
+    border-radius: 3px;
+  }
 }

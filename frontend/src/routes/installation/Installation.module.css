@@ -12,6 +12,10 @@
 .page * {
   box-sizing: border-box;
 }
+.overviewPage {
+  max-width: 1624px;
+  margin-inline: auto;
+}
 .head,
 .info,
 .legend {

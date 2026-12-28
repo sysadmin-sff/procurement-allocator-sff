@@ -10,6 +10,35 @@ from app.installation.router import Edit, edit, ensure_months, get_report, valid
 from app.installation.snapshot import save
 
 
+def test_overview_series_and_shares():
+    records = [
+        dict(id=key, version=1, edits={}, source=dict(C=key, F=kind, E=end, L=income, Z=cost))
+        for key, kind, end, income, cost in [
+            ("id:1", "New Cage", "2026-01-01", 100, 20),
+            ("id:2", "Repair", "2026-01-02", 200, 10),
+            ("other:2026-01", "Прочее", "2026-01-31", 0, 30),
+            ("id:3", "New Cage", "2026-02-01", 300, 120),
+            ("id:3_beton", "Бетон", "2026-02-01", 100, 60),
+        ]
+    ]
+    result = report(records, 2026, [100, 200] + [None] * 10)
+    jan, feb = result["months"][:2]
+    assert jan["costs"]["Z"] == dict(value=30, revenue=10, expense=50)
+    assert jan["costs"]["other"]["value"] == 30
+    assert feb["cumulative"]["L"] == 600 and feb["combined"]["cumulative"]["L"] == 700
+    assert feb["cumulative"]["plan"] == 300
+    annual = result["annual"]
+    assert annual["average"]["plan"] == 150 and annual["average"]["L"] == 300
+    assert annual["types"]["New Cage"]["countShare"] == 66.67
+    assert annual["types"]["New Cage"]["AIShare"] == 61.9
+    cage = annual["trends"]["New Cage"]
+    assert cage["average"]["AA"] == 30 and cage["annual"]["AA"] == 35
+    assert cage["samples"]["AA"] == 2 and cage["months"][2]["AA"] is None
+    assert annual["trends"]["New Cage|Repair"]["months"][0]["AA"] == 10
+    assert "Бетон" not in annual["trends"]
+    assert annual["combined"]["trends"]["Бетон"]["annual"]["AA"] == 60
+
+
 def test_year_boundary():
     rows = list(closed_months(date(2023, 12, 31), date(2024, 3, 1)))
     assert [r[1]["E"] for r in rows] == ["2023-12-31", "2024-01-31", "2024-02-29"]

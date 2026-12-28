@@ -4,6 +4,7 @@ import re
 from collections import defaultdict
 from datetime import date, timedelta
 from decimal import ROUND_HALF_UP, Decimal
+from itertools import combinations
 
 MONTHS = "Январь Февраль Март Апрель Май Июнь Июль Август Сентябрь Октябрь Ноябрь Декабрь".split()
 TYPES = ["New Cage", "Repair", "Motorized", "Бетон", "Доп. работы", "Прочее"]
@@ -261,9 +262,71 @@ def summarize(group, plan, include_concrete):
             item["margin"] = None
             percentages(item, stats["L"])
         item["share"] = ratio({"part": item["L"], "all": stats["L"]}, "part", "all")
+        for key in ("count", "AI"):
+            item[key + "Share"] = ratio({"part": item[key], "all": stats[key]}, "part", "all")
         item["rows"] = len(items)
         types[name] = item
-    return dict(stats=stats, types=types)
+    overhead = types.get(OVERHEAD, {})
+    costs = {}
+    for key in ("Z", "AB", "X", "V", "other"):
+        value = (
+            amount(overhead.get("AG"))
+            if key == "other"
+            else amount(stats[key]) - amount(overhead.get(key))
+        )
+        costs[key] = dict(
+            value=rounded(value),
+            revenue=ratio({"v": value, **stats}, "v", "L"),
+            expense=ratio({"v": value, **stats}, "v", "AG"),
+        )
+    return dict(stats=stats, types=types, costs=costs)
+
+
+def mean(values):
+    valid = [amount(v) for v in values if v is not None]
+    return rounded(sum(valid) / len(valid)) if valid else None
+
+
+def expense_series(periods, names):
+    points = []
+    for period_data in periods:
+        parts = [period_data["types"][k] for k in names] if names else [period_data["stats"]]
+        data = {k: sum(amount(p.get(k)) for p in parts) for k in ("L", "AB", "Z", "count")}
+        points.append(
+            {
+                "AB": rounded(data["AB"]) if data["count"] or data["AB"] else None,
+                "Z": rounded(data["Z"]) if data["count"] or data["Z"] else None,
+                "AC": ratio(data, "AB", "L"),
+                "AA": ratio(data, "Z", "L"),
+            }
+        )
+    return dict(
+        months=points[:-1],
+        annual=points[-1],
+        average={k: mean(p[k] for p in points[:-1]) for k in points[-1]},
+        samples={k: sum(p[k] is not None for p in points[:-1]) for k in points[-1]},
+    )
+
+
+def overview(months, annual):
+    metrics = ("L", "AG", "AI", "count", "plan")
+    running = {}
+    for month in months:
+        for k in metrics:
+            value = month["stats"][k]
+            if value is not None:
+                running[k] = running.get(k, Decimal(0)) + amount(value)
+        month["cumulative"] = {k: rounded(v) for k, v in running.items()}
+    annual["average"] = {
+        k: mean(m["stats"][k] for m in months if k == "plan" or m["stats"]["count"])
+        for k in metrics
+    }
+    products = [k for k in TYPES[:4] if k in annual["types"]]
+    periods = [*months, annual]
+    annual["trends"] = {"all": expense_series(periods, ())}
+    for size in range(1, len(products) + 1):
+        for names in combinations(products, size):
+            annual["trends"]["|".join(names)] = expense_series(periods, names)
 
 
 def period(group, plan):
@@ -286,9 +349,12 @@ def report(records, year, plans):
     plan = (
         rounded(sum(map(amount, plans), Decimal(0))) if any(p is not None for p in plans) else None
     )
+    summary = period(annual, plan)
+    overview(months, summary)
+    overview([m["combined"] for m in months], summary["combined"])
     return {
         "months": months,
-        "annual": period(annual, plan),
+        "annual": summary,
         "undated": order_review([r for r in rows if not r.get("E")]),
     }
 

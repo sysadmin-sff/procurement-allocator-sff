@@ -11,7 +11,7 @@ export function workLabel(type: string, overhead = false) {
   return overhead ? 'Прочие расходы отдела' : 'Прочие типы работ';
 }
 
-export function fmt(key: string, value: Values[string]) {
+export function fmt(key: string, value: Values[string] | undefined) {
   if (value == null || value === '') return '—';
   if (typeof value === 'string')
     return ['D', 'E'].includes(key) ? value.split('-').reverse().join('.') : value;

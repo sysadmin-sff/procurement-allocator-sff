@@ -81,6 +81,49 @@ def is_concrete(row):
     return row["id"].startswith("legacy:") and row["C"].strip().casefold().endswith(" бетон")
 
 
+def work_records(records):
+    """Resolve CRM parts across periods without changing stored rows or edits."""
+    records = list(records)
+    sources = {
+        r["id"]: r["source"]
+        for r in records
+        if r.get("active", True) and not r["source"].get("motor_disabled")
+    }
+
+    def sold(key):
+        return amount(sources.get(key, {}).get("L")) > 0
+
+    for record in records:
+        key = record["id"]
+        base, _, part = key.partition("_")
+        source = record["source"]
+        if (
+            key not in sources
+            or not re.fullmatch(r"id:[0-9]+", base)
+            or ("crm_costs" not in sources.get(base, {}) and "crm_costs" not in source)
+        ):
+            yield record
+            continue
+        issue = None
+        if (
+            part == "beton"
+            and source.get("unavailable")
+            and not sources.get(base, {}).get("unavailable")
+        ):
+            issue = "Проверьте наличие бетонных работ в amoCRM"
+        elif part == "beton" and not sold(base):
+            issue = "Бетон без стоимости постройки"
+        elif not sold(key):
+            if not part and (sold(base + "_motorized") or sold(base + "_beton")):
+                yield {**record, "excluded": True}
+                continue
+            issue = "Проверьте стоимость работы в amoCRM"
+        if issue:
+            yield {**record, "source": {**source, "cost_issue": issue, "pending": True}}
+        else:
+            yield record
+
+
 def project(record):
     r = {**record["source"], **record["edits"]}
     # Older snapshots retain the original workbook columns for archival purposes.
@@ -90,6 +133,10 @@ def project(record):
     if record["id"] in INCOME_MARKERS and "L" not in record["edits"] and r.get("L") == 1:
         r["L"] = None
         r["income_marker"] = True
+    if "crm_costs" in record["source"] and str(r.get("A")).isdigit() and amount(r.get("L")) > 0:
+        r["structure"] = True
+        if r.get("F") in (None, "", "Motorized", "Бетон"):
+            r["F"] = "New Cage"
     r.pop("crm_costs", None)
     r["manual"] = record["id"].startswith("manual:")
     if not r["other"] and not r["manual"]:

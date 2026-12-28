@@ -640,6 +640,94 @@ def test_concrete_toggle_keeps_revenue_and_profit_consistent():
         assert book["Проекты"].max_row == 4
 
 
+@pytest.mark.parametrize(
+    "structure,concrete,motor,expected,review",
+    [
+        (100, 0, 0, ["1"], []),
+        (100, 20, 0, ["1", "1_beton"], []),
+        (100, 0, 30, ["1", "1_motorized"], []),
+        (100, 20, 30, ["1", "1_beton", "1_motorized"], []),
+        (0, 0, 30, ["1_motorized"], []),
+        (None, 20, 0, [], ["1_beton"]),
+        (0, 20, 30, ["1_motorized"], ["1_beton"]),
+        (0, 0, 0, [], ["1"]),
+    ],
+)
+def test_cost_split(structure, concrete, motor, expected, review):
+    from app.installation.crm import expand
+    from app.installation.report import project, work_records
+
+    fields = {"530977": "1", "756521": structure, "533567": concrete, "785211": motor}
+    sources = expand({"1": (0, 0, 0, fields)})
+    records = [dict(id="id:" + k, source=v, edits={}, version=1) for k, v in sources.items()]
+    rows = [project(r) for r in work_records(records) if not r.get("excluded")]
+    assert [r["A"] for r in rows if not r.get("pending")] == expected
+    assert [r["A"] for r in rows if r.get("cost_issue")] == review
+    if structure:
+        assert rows[0]["F"] == "New Cage"
+        assert project(dict(records[0], edits={"F": "Repair"}))["F"] == "Repair"
+    assert all("pending" not in s for s in sources.values())
+
+
+def test_motor_only_register_and_export():
+    import json
+    from io import BytesIO
+    from unittest.mock import patch
+
+    from openpyxl import load_workbook
+
+    from app.installation.export import workbook
+    from app.installation.router import Include, include
+
+    raw = dict(feed=[], incomplete=[], unlinked=[], crm_at="2026-12-01T00:00:00+00:00")
+    with SessionLocal() as db, patch("app.installation.router.ensure_months"):
+        db.execute(text("TRUNCATE installation_rows, installation_snapshots"))
+        db.execute(
+            text("""INSERT INTO installation_snapshots(year,plans,imported_at,unmatched,raw_rows)
+            VALUES(2026,:plans,now(),0,:raw)"""),
+            dict(plans=json.dumps([None] * 12), raw=json.dumps(raw)),
+        )
+
+        def add(key, **fields):
+            source = dict(A=key, C=key, E="2026-12-01", **fields)
+            db.execute(
+                text("INSERT INTO installation_rows(id,source) VALUES(:id,:source)"),
+                dict(id="id:" + key, source=json.dumps(source)),
+            )
+
+        for i in range(1, 6):
+            add(str(i), L=100, crm_costs={})
+        add("6", L=0, F="Motorized", Q=60, crm_costs={})
+        add("6_motorized", L=90, Q=10, crm_costs={"AB": 5})
+        add("1_beton", L=30, F="Бетон")
+        add("7", L=0, crm_costs={}, pending=True)
+        for history in (True, False):
+            result = get_report(2026, db, history)
+            month = result["months"][11]
+            assert len(month["rows"]) == 7
+            assert "id:6" not in {r["id"] for r in month["rows"]}
+            assert result["review"][0]["reason"] == "cost"
+            for group in (month, result["annual"]):
+                assert group["stats"]["count"] == 6
+                assert group["combined"]["stats"]["count"] == 7
+                assert group["stats"]["AI"] == 575
+                assert group["types"]["Motorized"]["count"] == 1
+        with pytest.raises(HTTPException) as exc:
+            include("id:7", Include(version=1), db)
+        assert exc.value.status_code == 422
+        records = db.execute(text("SELECT * FROM installation_rows")).mappings().all()
+        book = load_workbook(BytesIO(workbook(records, {}, raw, True)))
+        assert book["Проекты"].max_row == 8
+        assert book["Архив"]["B2"].value == "6"
+        db.execute(
+            text(
+                """UPDATE installation_rows SET source=source || '{"E":"2025-12-01"}'
+                WHERE id='id:1'"""
+            )
+        )
+        assert get_report(2026, db)["months"][11]["concrete"]["count"] == 1
+
+
 def test_motorized_separate_costs_dates_and_totals():
     from io import BytesIO
 
@@ -662,9 +750,11 @@ def test_motorized_separate_costs_dates_and_totals():
         "785221": 20,
     }
     leads = {"42": (0, 0, 0, fields)}
-    for status in [None, "", " Не делаем "]:
+    for status in [None, ""]:
         fields["785213"] = status
-        assert "42_motorized" not in expand(leads)
+        assert expand(leads)["42_motorized"]["L"] == 150
+    fields["785213"] = " Не делаем "
+    assert "42_motorized" not in expand(leads)
     fields["785213"] = "Сделан расчет"
 
     def records():

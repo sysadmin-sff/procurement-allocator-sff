@@ -268,7 +268,9 @@ function EditableCell({ row, field, save }: { row: Row; field: string; save: Sav
   const label = columns[field] + ' · ' + row.C;
   const awaiting = pending && row.version < pending.version ? pending : null;
   const raw = awaiting?.value ?? String(row[field] ?? '');
-  const options = field === 'F' ? ['New Cage', 'Repair', 'Motorized', 'Бетон', 'Доп. работы', 'Прочее'] : null;
+  const options = field !== 'F' ? null : row.structure
+    ? ['New Cage', 'Repair', 'Доп. работы', 'Прочее']
+    : ['New Cage', 'Repair', 'Motorized', 'Бетон', 'Доп. работы', 'Прочее'];
 
   async function commit(value: string) {
     if (busy || cancel.current) return;
@@ -349,7 +351,7 @@ function EditableCell({ row, field, save }: { row: Row; field: string; save: Sav
             void commit(e.target.value);
           }}
         >
-          <option value="">—</option>
+          {!row.structure && <option value="">—</option>}
           {raw && !options.includes(raw) && <option>{raw}</option>}
           {options.map((t) => (
             <option key={t} value={t}>{workLabel(t, !!row.other)}</option>
@@ -395,6 +397,7 @@ const reasons: Record<string, string> = {
   number: 'Совпал номер · сверить даты и суммы',
   similar: 'Похожий номер · разные пометки',
   ready: 'Есть окончание · проверить суммы',
+  cost: 'Проверить стоимость работ в amoCRM',
   closed: 'Сделка закрыта · проверить дату окончания',
   started: 'Есть начало · нет окончания',
   undated: 'Нет обеих дат',
@@ -619,7 +622,9 @@ function Projects({
   const periodKey = scope === 'year'
     ? String(report.year) : report.year + '-' + String(month.month).padStart(2, '0');
   const inPeriod = (r: Row | ReviewRow) => String(r.E || r.D || '').startsWith(periodKey + '-');
-  const closed = scope === 'year' ? report.months : [month];
+  const closed = (scope === 'year' ? report.months : [month]).map((m) =>
+    report.withConcrete ? m : { ...m, rows: m.rows.filter((r) => !r.concrete) },
+  );
   const openRows = [...report.undated, ...review.filter((r) => !r.E)];
   const noDates = openRows.filter((r) => !r.D);
   const openPeriod = openRows.filter(inPeriod).sort((a, b) =>
@@ -1004,7 +1009,7 @@ function Projects({
                           )}
                           {!isReview(r) && !r.deleted_at && r.pending && (
                             <small className={s.reason}>
-                              {reasons[String(r.reason)] || 'Ожидает подтверждения'}
+                              {String(r.cost_issue || reasons[String(r.reason)] || 'Ожидает подтверждения')}
                               {!globalSearch && (
                                 <Link className={s.findProject} target="_blank" rel="noopener noreferrer"
                                   to={searchLink(r)}>Найти за все годы ↗</Link>
@@ -1033,6 +1038,7 @@ function Projects({
                           {!isReview(r) &&
                             !r.deleted_at &&
                             r.pending &&
+                            !r.cost_issue &&
                             r.E &&
                             !r.lost &&
                             !r.duplicate &&

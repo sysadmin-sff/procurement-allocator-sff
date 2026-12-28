@@ -93,6 +93,8 @@ def classify(row, existing, related=None):
         reason = "same" if exact else "number"
     elif row.get("lost"):
         reason = "lost"
+    elif row.get("cost_issue") and row.get("E"):
+        reason = "cost"
     elif not number(row):
         reason = "unnumbered"
     elif row.get("E"):

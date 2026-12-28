@@ -7,7 +7,14 @@ from sqlalchemy import text
 
 from app.core.workbook import build, serialize, sheet
 from app.installation.report import MONEY as COST_KEYS
-from app.installation.report import OVERHEAD, order_projects, order_review, project, total
+from app.installation.report import (
+    OVERHEAD,
+    order_projects,
+    order_review,
+    project,
+    total,
+    work_records,
+)
 from app.installation.snapshot import SOURCE
 
 HEADERS = dict(
@@ -57,9 +64,9 @@ def workbook(records, plans, raw, include_concrete=False):
     placeholders = []
     pending = []
     comparison = []
-    for record in records:
+    for record in work_records(records):
         r = project(record)
-        if not record["active"] or r.get("motor_disabled"):
+        if not record["active"] or record.get("excluded") or r.get("motor_disabled"):
             inactive.append(r)
             continue
         for key in COST_KEYS:

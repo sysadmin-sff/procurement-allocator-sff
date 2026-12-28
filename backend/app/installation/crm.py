@@ -133,16 +133,20 @@ def expand(leads):
     for lead_id, (_, _, _, values) in leads.items():
         status = str(values.get(str(MOTOR_STATUS)) or "").strip()
         for fields, suffix in [(FIELDS, ""), (CONCRETE, "_beton"), (MOTORIZED, "_motorized")]:
-            if suffix == "_motorized" and (not status or status.casefold() == "не делаем"):
+            if suffix == "_motorized" and status.casefold() == "не делаем":
                 continue
             row = {k: convert(k, values.get(str(fields.get(k)))) for k in SOURCE}
-            if suffix == "_beton" and (not row["K"] or row["K"] in EXCLUDED):
+            if suffix == "_beton" and (
+                row["K"] in EXCLUDED or (not row["K"] and (row["L"] or 0) <= 0)
+            ):
                 continue
             if not suffix:
                 row["crm_costs"] = {
                     k: convert(k, values.get(str(field_id))) for k, field_id in COST_FIELDS.items()
                 }
             if suffix == "_motorized":
+                if not status and (row["L"] or 0) <= 0:
+                    continue
                 row["F"] = "Motorized"
                 row["motor_status"] = status
                 if row["L"] is None:

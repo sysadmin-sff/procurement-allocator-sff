@@ -200,7 +200,7 @@ it('cancels the cell with Escape and moves down the column on Enter', async () =
 it('uses each work date even when the same deal has concrete in a different period', async () => {
   const deal_url = 'https://screenfactory.amocrm.ru/leads/detail/20505787';
   const main = { id: 'id:20505787', C: '#4377', D: '2027-01-25', deal_url, version: 1 };
-  const concrete = { id: 'id:20505787_beton', C: '#4377 бетон', E: '2026-11-19', deal_url, version: 1 };
+  const concrete = { id: 'id:20505787_beton', C: '#4377 бетон', E: '2026-11-19', deal_url, version: 1, concrete: true };
   open('/installation/projects?year=2026', {
     ...sample,
     months: sample.months.map((m) => ({ ...m, rows: m.month === 11 ? [concrete] : [] })),
@@ -208,6 +208,9 @@ it('uses each work date even when the same deal has concrete in a different peri
     review: [],
     history: [{ C: '#4321', id: 'id:123', E: '2025-04-20', version: 1 }],
   });
+  const toggle = await screen.findByLabelText('Учитывать бетон');
+  expect(screen.queryByText(/4377 бетон/)).toBeNull();
+  fireEvent.click(toggle);
   expect(await screen.findByText(/4377 бетон/)).toBeInTheDocument();
   fireEvent.click(screen.getByText('Все за период'));
   expect(screen.queryByText('25.01.2027')).toBeNull();
@@ -216,6 +219,8 @@ it('uses each work date even when the same deal has concrete in a different peri
   expect(screen.getAllByRole('link', { name: /4377/ })).toHaveLength(1);
   expect(screen.queryByText('25.01.2027')).toBeNull();
   expect(screen.getAllByText('Итого за месяц')).toHaveLength(1);
+  fireEvent.click(toggle);
+  expect(screen.queryByText(/4377 бетон/)).toBeNull();
 });
 
 it('edits all source cells of a closed month directly and keeps derived fields calculated', async () => {

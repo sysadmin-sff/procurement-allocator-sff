@@ -25,6 +25,7 @@ from app.installation.report import (
     project,
     report,
     review_rows,
+    work_records,
 )
 from app.installation.review import annotate, classify, number, registry, related_index
 from app.installation.snapshot import SOURCE
@@ -151,6 +152,16 @@ class Include(BaseModel):
     version: int = Field(gt=0)
 
 
+def active_works(db):
+    records = db.execute(
+        text("""
+        SELECT id,source,edits,version FROM installation_rows WHERE active
+        AND NOT (source ? 'motor_disabled') ORDER BY id
+    """)
+    ).mappings()
+    return [r for r in work_records(records) if not r.get("excluded")]
+
+
 @router.post("/projects/{key}/include")
 def include(key: str, body: Include, db: Session = Depends(get_db)):
     db.execute(text("SELECT pg_advisory_xact_lock(15672026)"))
@@ -177,15 +188,15 @@ def include(key: str, body: Include, db: Session = Depends(get_db)):
     annotate(row, routes)
     if row.get("lost"):
         raise HTTPException(422, "Сделка закрыта без реализации")
-    names = db.scalars(
-        text("""
-        SELECT source->>'C' FROM installation_rows WHERE active
-        AND id NOT LIKE 'manual:%' AND id NOT LIKE 'other:%'
-        AND coalesce(source->>'pending','false') != 'true'
-        AND NOT (source ? 'motor_disabled')
-    """)
-    )
-    if any(number({"C": name}) == number(row) for name in names):
+    works = active_works(db)
+    target = next((r for r in works if r["id"] == key), None)
+    if not target or target["source"].get("cost_issue"):
+        raise HTTPException(422, "Сначала проверьте стоимость работ в amoCRM")
+    if any(
+        number(r["source"]) == number(row)
+        for r in works
+        if not r["source"].get("pending") and not r["id"].startswith(("manual:", "other:"))
+    ):
         raise HTTPException(409, "Такой номер уже есть в реестре. Сначала сверьте проекты")
     db.execute(
         text("""
@@ -261,17 +272,7 @@ def get_report(
     now = datetime.now(ZONE)
     year = year or now.year
     ensure_months(db, now.date())
-    rows = (
-        db.execute(
-            text("""SELECT id,source,edits,version FROM installation_rows WHERE active
-        AND NOT (source ? 'motor_disabled')
-        AND (:history OR source->>'pending'='true' OR
-             NULLIF(source->>'E','') IS NULL OR left(source->>'E',4)=:year) ORDER BY id"""),
-            {"year": str(year), "history": include_history},
-        )
-        .mappings()
-        .all()
-    )
+    rows = active_works(db)
     years = db.scalars(
         text("""SELECT DISTINCT left(COALESCE(NULLIF(source->>'E',''),source->>'D'),4)::int
         FROM installation_rows WHERE active
@@ -300,18 +301,7 @@ def get_report(
     if crm_at:
         review = order_review([project(r) for r in rows if r["source"].get("pending")])
         rows = [r for r in rows if not r["source"].get("pending")]
-        candidates = (
-            rows
-            if include_history
-            else db.execute(
-                text("""
-            SELECT id,source,edits,version FROM installation_rows WHERE active
-            AND coalesce(source->>'pending','false') != 'true'
-            AND NOT (source ? 'motor_disabled')
-        """)
-            ).mappings()
-        )
-        existing = registry(candidates)
+        existing = registry(rows)
         for label, group in existing.items():
             if len(group) > 1:
                 for entry in group:
@@ -332,15 +322,14 @@ def get_report(
         if isinstance(value := row.get("E") or row.get("D"), str) and re.match(r"^[0-9]{4}-", value)
     }
     history = []
-    if include_history:
-        current = []
-        for record in rows:
-            end = record["source"].get("E")
-            if end and end[:4] != str(year):
+    current = []
+    for record in rows:
+        end = record["source"].get("E")
+        if end and end[:4] != str(year):
+            if include_history:
                 history.append(project(record))
-            else:
-                current.append(record)
-        rows = current
+        else:
+            current.append(record)
     trash = []
     can_manage = getattr(user, "effective_role", None) == "superadmin"
     if include_history and can_manage:
@@ -355,7 +344,7 @@ def get_report(
             ).mappings()
         ]
     imported = {str(item["A"]) for item in raw.get("feed", []) if item.get("A") is not None}
-    result = report(rows, year, plans or [None] * 12)
+    result = report(current, year, plans or [None] * 12)
     for group in [review, history, result["undated"], *(m["rows"] for m in result["months"])]:
         for row in group:
             if crm_at and row["id"].startswith("id:"):

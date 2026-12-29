@@ -344,3 +344,75 @@ def test_admin_handoff_and_history(db):
     assert [uid for uid, _ in pm["owners"]] == [10640566]
     assert report([row], DAY, owner=11692878)["rows"] == []
     assert transfer(10219178)["responsible_id"] == 10219178
+
+
+@pytest.mark.parametrize(
+    "address,pm,other",
+    [
+        ("permit", 10219178, 10640566),
+        ("install", 10640566, 10219178),
+    ],
+)
+def test_pm_scope_every_payment_route(api_db, login, address, pm, other):
+    db, ids = api_db
+    client = login("project_manager")
+    user = db.get(User, ids[-1])
+    user.email = address + "@screen-factory-florida.com"
+    db.commit()
+    assert client.get("/auth/me").json()["payment_pm_id"] == pm
+
+    def assign(key, uid):
+        lead = make_lead(key, mount_plan=DAY if key != 5 else date(2024, 3, 1))
+        lead["responsible_user_id"] = uid
+        lead["custom_fields_values"].append({"field_id": 533651, "values": [{"value": key * 100}]})
+        sync(db, lead)
+
+    assign(1, pm)
+    assign(2, other)
+    assign(3, pm)
+    assign(3, 11692878)
+    assign(4, 8322115)
+    assign(5, other)
+    assign(5, 8349364)
+    assert {r["lead_id"] for r in client.get(PATH + f"?pm={other}").json()} == {1, 3}
+    dash = PATH + "/dashboard"
+    assert client.get(dash + f"?owner={other}").status_code == 403
+    assert client.get(dash + "?owner=0").status_code == 403
+    data = client.get(dash + f"?pm={other}&archive=true&include_paid=true").json()
+    assert {r["lead_id"] for r in data["rows"]} == {1, 3}
+    assert [entry[0] for entry in data["owners"]] == [pm]
+    assert data["totals"]["total"] == data["signals"]["unset"] == "$400"
+    assert data["undated"]["no_plan"] == {"checks": 2, "amount": "$400"}
+
+    def patch(key, field, value):
+        return client.patch(
+            f"{PATH}/{key}", json={"field": field, "before": "", "after": value}
+        ).status_code
+
+    for field, value in (("plan1", DAY.isoformat()), ("method1", "ACH"), ("comment", "PM note")):
+        for key in (2, 4, 5):
+            assert patch(key, field, value) == 404
+        assert patch(3, field, value) == 204
+    params = "?tab=period&period=2&start=2026-12-01&end=2026-12-31"
+    assert client.get(dash + params).json()["cards"][2]["open"] == "$300"
+    assign(3, other)
+    assert patch(3, "comment", "blocked") == 404
+    assert client.get(dash + params).json()["cards"][2]["open"] == "$0"
+    assert not client.get(dash + "?search=note").json()["rows"]
+    admin = login("admin")
+    db.commit()
+    assert len(admin.get(PATH).json()) == 5
+    assert admin.get(dash + "?search=note").json()["rows"][0]["lead_id"] == 3
+
+
+@pytest.mark.parametrize(
+    "email,role",
+    [("permit@example.com", "project_manager"), ("install@screen-factory-florida.com", "employee")],
+)
+def test_no_payment_scope_for_wrong_domain_or_role(api_db, login, email, role):
+    db, ids = api_db
+    client = login(role)
+    db.get(User, ids[-1]).email = email
+    db.commit()
+    assert client.get("/auth/me").json()["payment_pm_id"] is None
+    assert client.get(PATH).status_code == 403

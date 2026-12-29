@@ -5,6 +5,7 @@ export type AppModule = 'procurement' | 'users' | 'measurements' | 'installation
 /** Response body of GET /auth/me — see ADR-0024 §2/§4. */
 export interface CurrentUser {
   modules?: AppModule[];
+  payment_pm_id?: number | null;
   id: string;
   email: string;
   name: string | null;

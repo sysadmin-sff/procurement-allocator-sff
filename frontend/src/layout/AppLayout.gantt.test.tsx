@@ -65,6 +65,12 @@ describe('AppLayout — Гант', () => {
     expect(screen.getByRole('link', { name: 'Расписание оплат' })).toHaveAttribute('href', '/gantt/payments');
   });
 
+  it('shows the payments link for a mapped PM without granting Gantt settings', () => {
+    renderLayout('/gantt', { ...employee, role: 'project_manager', modules: ['gantt'], payment_pm_id: 10219178 });
+    expect(screen.getByRole('link', { name: 'Расписание оплат' })).toHaveAttribute('href', '/gantt/payments');
+    expect(screen.queryByRole('link', { name: 'Настройки' })).not.toBeInTheDocument();
+  });
+
   it('shows the Gantt tabs for a project manager', async () => {
     renderLayout('/gantt', { ...employee, role: 'project_manager', modules: ['gantt'] });
     expect(screen.queryByRole('link', { name: 'Закупки' })).not.toBeInTheDocument();

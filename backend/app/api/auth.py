@@ -14,7 +14,7 @@ from app.auth.cookies import (
     set_oauth_flow_cookie,
     set_session_cookies,
 )
-from app.auth.dependencies import can_access, get_current_user
+from app.auth.dependencies import can_access, get_current_user, payment_pm_id
 from app.auth.google import GoogleTokenInvalidError, verify_google_id_token
 from app.auth.pkce import generate_pkce_pair, generate_state
 from app.auth.service import (
@@ -150,7 +150,12 @@ def me(request: Request, response: Response, user: User = Depends(get_current_us
     response.headers["Cache-Control"] = "private, no-store"
     modules = [m for m in request.app.state.enabled_modules if can_access(user, m)]
     return MeOut(
-        id=user.id, email=user.email, name=user.name, role=user.effective_role, modules=modules
+        id=user.id,
+        email=user.email,
+        name=user.name,
+        role=user.effective_role,
+        modules=modules,
+        payment_pm_id=payment_pm_id(user) if "gantt" in modules else None,
     )
 
 

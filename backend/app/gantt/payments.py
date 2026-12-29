@@ -1,21 +1,35 @@
 """Payment schedule, ADR-0110."""
 
 from datetime import date, datetime
+from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import select
+from sqlalchemy import and_, or_, select
 from sqlalchemy.orm import Session
 
+from app.auth.dependencies import payment_pm_id
 from app.core.database import get_db
-from app.gantt.access import require_gantt_admin
+from app.gantt.access import require_gantt_view
 from app.gantt.config import LEAD_URL_TEMPLATE, PIPELINE_IDS, ZONE
 from app.gantt.models import GanttDeal, GanttSyncState, GanttWork
 from app.gantt.payment_pm import ADMINS
 from app.gantt.payment_report import Sort, Tab, positive_slots, report
 from app.gantt.timeline import finish_of, responsible_options
+from app.models import User
 
-router = APIRouter(prefix="/payments", dependencies=[Depends(require_gantt_admin)])
+
+def require_payments(user: User = Depends(require_gantt_view)) -> int | None:
+    if user.effective_role in ("admin", "superadmin"):
+        return None
+    pm = payment_pm_id(user)
+    if pm is None:
+        raise HTTPException(403, "Нет доступа к расписанию оплат")
+    return pm
+
+
+PaymentScope = Annotated[int | None, Depends(require_payments)]
+router = APIRouter(prefix="/payments", dependencies=[Depends(require_payments)])
 
 
 class Edit(BaseModel):
@@ -35,8 +49,22 @@ SCHEDULED = (
 )
 
 
+def scheduled_for(pm: int | None):
+    if pm is None:
+        return SCHEDULED
+    # ADR-0120: consult the previous PM only while an administrator owns the lead.
+    assigned = or_(
+        GanttDeal.responsible_user_id == pm,
+        and_(
+            GanttDeal.responsible_user_id.in_(ADMINS),
+            GanttDeal.payment_notes["_pm"].astext == str(pm),
+        ),
+    )
+    return (*SCHEDULED, assigned)
+
+
 @router.get("")
-def schedule(db: Session = Depends(get_db)):
+def schedule(db: Session = Depends(get_db), pm: PaymentScope = None):
     rows = {}
     unknown_end = set()
     query = (
@@ -51,7 +79,7 @@ def schedule(db: Session = Depends(get_db)):
             GanttWork,
         )
         .join(GanttWork, GanttWork.lead_id == GanttDeal.lead_id)
-        .where(*SCHEDULED)
+        .where(*scheduled_for(pm))
         .order_by(GanttWork.start_date.desc(), GanttDeal.lead_id)
     )
     for lead_id, number, name, amounts, notes, statuses, owner, work in db.execute(query):
@@ -130,6 +158,7 @@ def schedule(db: Session = Depends(get_db)):
 @router.get("/dashboard")
 def dashboard(
     db: Session = Depends(get_db),
+    pm: PaymentScope = None,
     period: int = Query(0, ge=0, le=2),
     tab: Tab = "all",
     owner: int | None = None,
@@ -142,8 +171,10 @@ def dashboard(
 ):
     if (start is None) != (end is None) or (start and start > end):
         raise HTTPException(422, "Проверьте границы периода")
+    if pm is not None and owner not in (None, pm):
+        raise HTTPException(403, "Можно выбрать только свои сделки")
     data = report(
-        schedule(db),
+        schedule(db, pm),
         datetime.now(ZONE).date(),
         period=period,
         tab=tab,
@@ -164,14 +195,14 @@ def dashboard(
 
 
 @router.patch("/{lead_id}", status_code=204)
-def edit(lead_id: int, change: Edit, db: Session = Depends(get_db)):
+def edit(lead_id: int, change: Edit, pm: PaymentScope, db: Session = Depends(get_db)):
     value = change.after.strip()
     if change.field.startswith("method") and len(value) > 80:
         raise HTTPException(422, "Способ оплаты длиннее 80 символов")
     deal = db.scalar(
         select(GanttDeal)
         .join(GanttWork, GanttWork.lead_id == GanttDeal.lead_id)
-        .where(GanttDeal.lead_id == lead_id, *SCHEDULED)
+        .where(GanttDeal.lead_id == lead_id, *scheduled_for(pm))
         .with_for_update(of=GanttDeal)
         .execution_options(populate_existing=True)
     )

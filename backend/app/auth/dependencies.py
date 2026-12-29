@@ -80,6 +80,18 @@ def can_access(user: User, module: str) -> bool:
     return user.effective_role in MODULE_ROLES[module]
 
 
+PAYMENT_MANAGERS = {
+    "permit@screen-factory-florida.com": 10219178,  # Jackie Kori
+    "install@screen-factory-florida.com": 10640566,  # Robert Brown
+}
+
+
+def payment_pm_id(user: User) -> int | None:
+    if user.effective_role == "project_manager" and can_access(user, "gantt"):
+        return PAYMENT_MANAGERS.get(user.email.casefold())
+    return None
+
+
 def require_module(module: str) -> Callable[[User], User]:
     def check(user: User = Depends(get_current_user)) -> User:
         if not can_access(user, module):

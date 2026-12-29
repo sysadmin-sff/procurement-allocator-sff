@@ -74,6 +74,27 @@ function open(role: 'admin' | 'superadmin', data = fixture) {
   return get;
 }
 
+it('shows a mapped PM their own schedule without an owner switcher', async () => {
+  vi.spyOn(http, 'get').mockResolvedValue(fixture);
+  render(
+    <AuthContext.Provider
+      value={{
+        id: 'pm',
+        role: 'project_manager',
+        name: 'PM',
+        email: 'pm@example.org',
+        payment_pm_id: 10640566,
+      }}
+    >
+      <PaymentsPage />
+    </AuthContext.Provider>,
+  );
+  await screen.findByText('#4672');
+  expect(screen.getByText('Мои сделки')).toBeInTheDocument();
+  expect(screen.queryByLabelText('Ответственный')).not.toBeInTheDocument();
+  expect(screen.getByLabelText('Способ оплаты 2 · #4672')).toBeEnabled();
+});
+
 it('keeps CRM amounts read-only and updates one payment method', async () => {
   const user = userEvent.setup();
   const patch = vi.spyOn(http, 'patch').mockResolvedValue(undefined);

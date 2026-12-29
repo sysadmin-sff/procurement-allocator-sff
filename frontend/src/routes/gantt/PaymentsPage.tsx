@@ -110,11 +110,15 @@ const paymentLabel = (slot: string) => 'Оплата №' + slot + (slot === '1'
 const selectClass = (active: boolean) => (active ? 'selected' : 'clear');
 
 export function PaymentsPage() {
-  const { role } = useCurrentUser();
-  return canAccessPayments(role) ? <Schedule /> : <Navigate to="/gantt" replace />;
+  const user = useCurrentUser();
+  return canAccessPayments(user) ? (
+    <Schedule key={user.id} personal={user.payment_pm_id != null} />
+  ) : (
+    <Navigate to="/gantt" replace />
+  );
 }
 
-function Schedule() {
+function Schedule({ personal }: { personal: boolean }) {
   const [filters, setFilters] = useState<Record<string, string>>({ tab: 'all', period: '0' });
   const [mode, setMode] = useState<'deals' | 'ledger'>('deals');
   const [page, setPage] = useState(0);
@@ -325,20 +329,24 @@ function Schedule() {
           </span>
         </div>
         <div className="tools">
-          <span className="selectwrap">
-            <select
-              aria-label="Ответственный"
-              value={filters.owner || ''}
-              onChange={(e) => filter({ owner: e.target.value })}
-            >
-              <option value="">Все PM</option>
-              {data?.owners.map(([id, name]) => (
-                <option key={id} value={id}>
-                  {name}
-                </option>
-              ))}
-            </select>
-          </span>
+          {personal ? (
+            <span className="small">Мои сделки</span>
+          ) : (
+            <span className="selectwrap">
+              <select
+                aria-label="Ответственный"
+                value={filters.owner || ''}
+                onChange={(e) => filter({ owner: e.target.value })}
+              >
+                <option value="">Все PM</option>
+                {data?.owners.map(([id, name]) => (
+                  <option key={id} value={id}>
+                    {name}
+                  </option>
+                ))}
+              </select>
+            </span>
+          )}
           <button onClick={() => setCustom(true)} disabled={!card}>
             <svg aria-hidden="true" viewBox="0 0 24 24">
               <rect x="3" y="5" width="18" height="16" rx="3" />

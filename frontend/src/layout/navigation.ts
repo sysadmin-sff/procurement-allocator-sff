@@ -51,7 +51,7 @@ export function navigation(user: CurrentUser, pathname: string, search: string) 
           : []),
       ],
     },
-    ...(canAccessPayments(user.role) ? [{
+    ...(canAccessPayments(user) ? [{
       module: 'gantt' as const,
       label: 'Расписание оплат',
       to: '/gantt/payments',

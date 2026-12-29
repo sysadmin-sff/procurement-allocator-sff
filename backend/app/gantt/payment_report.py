@@ -1,4 +1,4 @@
-"""Payment balances by work period, not a bank transaction ledger (ADR-0113)."""
+"""Payment balances by check date (ADR-0120)."""
 
 from calendar import monthrange
 from datetime import date, timedelta
@@ -7,7 +7,18 @@ from typing import Literal
 
 MONTHS = "Январь Февраль Март Апрель Май Июнь Июль Август Сентябрь Октябрь Ноябрь Декабрь".split()
 Tab = Literal[
-    "period", "all", "open", "expected", "other", "wait", "paid", "unpaid", "unset", "review"
+    "period",
+    "all",
+    "open",
+    "expected",
+    "other",
+    "wait",
+    "paid",
+    "unpaid",
+    "unset",
+    "review",
+    "no_plan",
+    "no_paid",
 ]
 Sort = Literal["period", "balance", "deal", "start"]
 
@@ -59,6 +70,8 @@ def report(
     unset_months = {}
     signals = dict.fromkeys(("wait", "unpaid", "unset"), 0)
     signal_counts = {key: dict(checks=0, deals=0) for key in signals}
+    undated = {k: dict(checks=0, amount=0) for k in ("no_plan", "no_paid")}
+    scoped = tab in ("period", "open", "expected", "other", "paid", "no_plan", "no_paid")
     conflicts = 0
     totals = dict.fromkeys(("total", "paid", "remaining", "selected"), 0)
     owners = {}
@@ -74,7 +87,9 @@ def report(
         notes = row["notes"]
         first = min(d for d in (row["mount"], row["concrete"]) if d)
         anchor = row["end"] or first
-        in_period = ranges[period][1] <= anchor <= ranges[period][2]
+        buckets = [dict(open=0, wait=0, paid=0) for _ in ranges]
+        selected_paid = 0
+        days = []
         payments = []
         negative_slots = []
         total = paid = waiting = selected = 0
@@ -86,6 +101,23 @@ def report(
                     negative_slots.append(slot)
                 continue
             state = row["statuses"].get(slot, "unknown")
+            is_paid = state == "paid"
+            raw_day = notes.get(("paid" if is_paid else "plan") + slot)
+            day = date.fromisoformat(raw_day) if raw_day else None
+            in_period = False
+            if day:
+                if not is_paid:
+                    days.append(day)
+                for i, (_, a, b) in enumerate(ranges):
+                    if a <= day <= b:
+                        in_period |= i == period
+                        buckets[i]["paid" if is_paid else "open"] += amount
+                        if state == "waiting":
+                            buckets[i]["wait"] += amount
+            else:
+                group = undated["no_paid" if is_paid else "no_plan"]
+                group["checks"] += 1
+                group["amount"] += amount
             total += amount
             if state == "paid":
                 paid += amount
@@ -99,12 +131,14 @@ def report(
                 signal_counts[signal]["checks"] += 1
                 seen_signals.add(signal)
             if state == "unset":
-                month = anchor.strftime("%Y-%m")
+                month = day.strftime("%Y-%m") if day else ""
                 item = unset_months.setdefault(month, dict(amount=0, checks=0))
                 item["amount"] += amount
                 item["checks"] += 1
             hit = {
-                "period": in_period and state != "paid",
+                "period": in_period,
+                "no_plan": not day and not is_paid,
+                "no_paid": not day and is_paid,
                 "open": in_period and state != "paid",
                 "expected": in_period and state == "waiting",
                 "other": in_period and state not in ("paid", "waiting"),
@@ -117,12 +151,16 @@ def report(
             }[tab]
             if hit:
                 selected += amount
+                if is_paid:
+                    selected_paid += amount
             payments.append(
                 dict(
                     slot=slot,
                     amount=money(amount),
                     state=state,
                     hit=hit,
+                    day=day,
+                    plan=notes.get("plan" + slot) or None,
                     method=notes.get("method" + slot, ""),
                 )
             )
@@ -145,21 +183,17 @@ def report(
             reviews += 1
         if not payments:
             missing += 1
-        for i, (_, a, b) in enumerate(ranges):
-            if payments and a <= anchor <= b:
+        for i, bucket in enumerate(buckets):
+            if bucket["open"] or bucket["paid"]:
                 scope = scopes[i]
                 scope["deals"] += 1
                 scope["with_balance" if remaining else "settled"] += 1
-                scope["paid_open" if remaining else "paid_settled"] += paid
-                cards[i]["open"] += remaining
-                cards[i]["wait"] += waiting
-                cards[i]["paid"] += paid
-                cards[i]["other"] += remaining - waiting
+                scope["paid_open" if remaining else "paid_settled"] += bucket["paid"]
+                for k, value in bucket.items():
+                    cards[i][k] += value
+                cards[i]["other"] += bucket["open"] - bucket["wait"]
         if tab == "all":
             if not payments or (remaining == 0 and not include_paid):
-                continue
-        elif tab == "period":
-            if not in_period or not payments:
                 continue
         elif tab == "review":
             if not review:
@@ -172,9 +206,9 @@ def report(
             not in " ".join((row["number"], row["name"] or "", notes.get("comment", ""))).casefold()
         ):
             continue
-        totals["total"] += total
-        totals["paid"] += paid
-        totals["remaining"] += remaining
+        totals["total"] += selected if scoped else total
+        totals["paid"] += selected_paid if scoped else paid
+        totals["remaining"] += selected - selected_paid if scoped else remaining
         totals["selected"] += selected
         label = (
             "Сверить"
@@ -190,10 +224,10 @@ def report(
         key = {
             "period": (
                 remaining == 0,
+                not days,
+                min((abs((d - today).days) for d in days), default=0),
                 not waiting,
-                min(
-                    abs((d - today).days) for d in (row["mount"], row["concrete"], row["end"]) if d
-                ),
+                abs((anchor - today).days),
             ),
             "start": first,
             "balance": -remaining,
@@ -205,6 +239,7 @@ def report(
                 number=row["number"],
                 url=row["url"],
                 responsible=row["responsible"],
+                crm_owner=row.get("crm_owner"),
                 mount=row["mount"],
                 concrete=row["concrete"],
                 start=first,
@@ -247,6 +282,9 @@ def report(
         owners=sorted(owners.items(), key=lambda item: item[1].casefold()),
         cards=periods,
         signals=formatted(signals),
+        undated={
+            k: dict(checks=v["checks"], amount=money(v["amount"])) for k, v in undated.items()
+        },
         signal_counts=signal_counts,
         unset_months=[
             dict(month=key, checks=item["checks"], amount=money(item["amount"]))

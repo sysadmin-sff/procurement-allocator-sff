@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, expect, it, vi } from 'vitest';
 import { http } from '../../api/client';
@@ -49,6 +49,7 @@ const fixture = {
     other: '$86,645',
     paid: '$210,369',
   })),
+  undated: { no_plan: { checks: 1, amount: '$11,329' }, no_paid: { checks: 1, amount: '$2,500' } },
   signals: { wait: '$19,000', unpaid: '$22,000', unset: '$106,000' },
   signal_counts: {
     wait: { checks: 2, deals: 2 },
@@ -186,4 +187,37 @@ it('explains the scope of missing statuses', async () => {
   await waitFor(() => expect(get).toHaveBeenLastCalledWith(expect.stringContaining('tab=unset')));
   expect(screen.getByText('Чеков 10 · сделок 5')).toBeInTheDocument();
   expect(screen.getByText(/Проверьте «Финансы»/)).toBeInTheDocument();
+});
+
+it('dates each check according to its CRM status and filters missing dates', async () => {
+  const user = userEvent.setup();
+  const patch = vi.spyOn(http, 'patch').mockResolvedValue(undefined);
+  const get = open('admin');
+  const dialog = document.querySelector('dialog')!;
+  dialog.showModal = () => {
+    dialog.open = true;
+  };
+  dialog.close = () => {
+    dialog.open = false;
+  };
+  await user.click(await screen.findByRole('button', { name: /Нет плановой даты/ }));
+  await waitFor(() => expect(get).toHaveBeenLastCalledWith(expect.stringContaining('tab=no_plan')));
+  await user.click(screen.getByRole('button', { name: /План · Оплата №2/ }));
+  fireEvent.change(screen.getByLabelText('Плановая дата оплаты'), { target: { value: '2027-01-05' } });
+  await user.click(screen.getByText('Сохранить дату'));
+  expect(patch).toHaveBeenCalledWith('/gantt/payments/15', {
+    field: 'plan2',
+    before: '',
+    after: '2027-01-05',
+  });
+  await user.click(screen.getByRole('button', { name: /Факт · Оплата №1/ }));
+  const input = screen.getByLabelText('Дата поступления');
+  expect(input).toHaveAttribute('max', fixture.today);
+  fireEvent.change(input, { target: { value: '2026-12-12' } });
+  await user.click(screen.getByText('Сохранить дату'));
+  expect(patch).toHaveBeenLastCalledWith('/gantt/payments/15', {
+    field: 'paid1',
+    before: '',
+    after: '2026-12-12',
+  });
 });

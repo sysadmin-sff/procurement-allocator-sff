@@ -1,7 +1,6 @@
 """Payment schedule, ADR-0110."""
 
 from datetime import date, datetime
-from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from pydantic import BaseModel, ConfigDict, Field
@@ -12,6 +11,7 @@ from app.core.database import get_db
 from app.gantt.access import require_gantt_admin
 from app.gantt.config import LEAD_URL_TEMPLATE, PIPELINE_IDS, ZONE
 from app.gantt.models import GanttDeal, GanttSyncState, GanttWork
+from app.gantt.payment_pm import ADMINS
 from app.gantt.payment_report import Sort, Tab, positive_slots, report
 from app.gantt.timeline import finish_of, responsible_options
 
@@ -20,7 +20,7 @@ router = APIRouter(prefix="/payments", dependencies=[Depends(require_gantt_admin
 
 class Edit(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    field: Literal["comment", "method1", "method2", "method3", "method4", "method5"]
+    field: str = Field(pattern=r"^(comment|(method|plan|paid)[1-5])$")
     before: str = Field(max_length=4000)
     after: str = Field(max_length=4000)
 
@@ -73,7 +73,8 @@ def schedule(db: Session = Depends(get_db)):
                 concrete_end=date.fromisoformat(concrete_end) if concrete_end else None,
                 statuses=statuses or {},
                 responsible_id=owner or 0,
-                notes=notes or {},
+                notes={k: v for k, v in (notes or {}).items() if not k.startswith("_")},
+                previous_pm=int((notes or {}).get("_pm", 0)),
                 concrete=None,
                 mount=None,
                 end=None,
@@ -87,7 +88,10 @@ def schedule(db: Session = Depends(get_db)):
     for lead_id in unknown_end:
         rows[lead_id]["end"] = None
     names = {
-        o.id: o.name for o in responsible_options(db, {r["responsible_id"] for r in rows.values()})
+        o.id: o.name
+        for o in responsible_options(
+            db, {r[k] for r in rows.values() for k in ("responsible_id", "previous_pm")}
+        )
     }
     for row in rows.values():
         if row["finish"]:
@@ -97,7 +101,13 @@ def schedule(db: Session = Depends(get_db)):
         row["archived"] = (
             max(d for d in (row["mount"], row["concrete"], row["end"]) if d).year < 2026
         )
-        row["responsible"] = names[row["responsible_id"]]
+        previous_pm = row.pop("previous_pm")
+        if row["responsible_id"] in ADMINS:
+            row["crm_owner"] = names[row["responsible_id"]]
+            row["responsible_id"] = previous_pm
+        row["responsible"] = (
+            names[row["responsible_id"]] if row["responsible_id"] else "PM не определён"
+        )
         slots = positive_slots(row["amounts"])
         row["fully_paid"] = bool(slots) and all(
             row["statuses"].get(slot) == "paid" for slot in slots
@@ -156,7 +166,7 @@ def dashboard(
 @router.patch("/{lead_id}", status_code=204)
 def edit(lead_id: int, change: Edit, db: Session = Depends(get_db)):
     value = change.after.strip()
-    if change.field != "comment" and len(value) > 80:
+    if change.field.startswith("method") and len(value) > 80:
         raise HTTPException(422, "Способ оплаты длиннее 80 символов")
     deal = db.scalar(
         select(GanttDeal)
@@ -167,6 +177,21 @@ def edit(lead_id: int, change: Edit, db: Session = Depends(get_db)):
     )
     if not deal:
         raise HTTPException(404, "Сделки нет в расписании")
+    if change.field.startswith(("plan", "paid")):
+        slot = change.field[-1]
+        amount = (deal.payment_amounts or {}).get(slot)
+        if not amount or not positive_slots({slot: amount}):
+            raise HTTPException(409, "У чека больше нет суммы. Обновите расписание.")
+        paid = (deal.payment_statuses or {}).get(slot) == "paid"
+        if paid != change.field.startswith("paid"):
+            raise HTTPException(409, "Статус чека изменился. Обновите расписание.")
+        if value:
+            try:
+                day = date.fromisoformat(value)
+            except ValueError:
+                raise HTTPException(422, "Проверьте дату платежа") from None
+            if day.isoformat() != value or (paid and day > datetime.now(ZONE).date()):
+                raise HTTPException(422, "Проверьте дату. Поступление не может быть в будущем.")
     notes = deal.payment_notes or {}
     if notes.get(change.field, "") != change.before:
         raise HTTPException(409, "Поле изменено другим пользователем. Обновите расписание.")

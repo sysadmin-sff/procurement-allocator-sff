@@ -86,7 +86,25 @@ def test_schedule(api_db, login, role):
         return client.patch(PATH + "/1", json={"field": field, "before": "", "after": value})
 
     assert patch("amounts", "50").status_code == 422
-    notes = {"method1": "ACH", "method2": "Stripe", "comment": "В пути"}
+    assert patch("plan1", "2026-12-01").status_code == 409
+    assert patch("paid1", "2099-01-01").status_code == 422
+    assert patch("plan3", "2026-02-29").status_code == 422
+    assert patch("plan2", "2026-12-12").status_code == 409
+    assert patch("plan3", "2026-12-10").status_code == 204
+    assert patch("plan3", "2026-12-11").status_code == 409
+    assert (
+        client.patch(
+            PATH + "/1", json=dict(field="plan3", before="2026-12-10", after="")
+        ).status_code
+        == 204
+    )
+    notes = {
+        "paid1": "2025-10-01",
+        "plan3": "2027-01-01",
+        "method1": "ACH",
+        "method2": "Stripe",
+        "comment": "В пути",
+    }
     for key, value in notes.items():
         assert patch(key, value).status_code == 204
     assert patch("comment", "Другой").status_code == 409
@@ -136,7 +154,7 @@ def test_private(login, role):
     )
 
 
-def test_periods_by_work_date_and_reconciliation(db):
+def test_periods_by_check_date_and_reconciliation(db):
     lead = make_lead(1, mount_plan=DAY)
     lead["price"] = 700
     lead["responsible_user_id"] = 12
@@ -155,6 +173,8 @@ def test_periods_by_work_date_and_reconciliation(db):
     sync(db, make_lead(2, concrete_start=date(2024, 1, 1)))
     rows = schedule(db)
     today = date(2026, 12, 23)
+    assert report(rows, today, period=1)["cards"][1]["paid"] == "$0"
+    rows[0]["notes"] = dict(paid1="2027-01-01", plan4="2027-01-01", plan5="2027-01-01")
     data = report(rows, today, period=1)
     week, following, month = data["cards"]
     assert week["start"] == date(2026, 12, 21)
@@ -203,7 +223,8 @@ def test_real_balance_after_first_three_payments(db, slot, fid):
     assert [r["lead_id"] for r in current["rows"]] == [3]
     assert current["totals"]["remaining"] == "$25.01"
     assert current["signals"]["unset"] == "$25.01"
-    assert current["cards"][0]["open"] == "$25.01"
+    assert current["cards"][0]["open"] == "$0"
+    assert current["undated"]["no_plan"] == {"checks": 1, "amount": "$25.01"}
     assert len(report(rows, DAY, tab="all", include_paid=True)["rows"]) == 3
     assert report(rows, DAY, tab="review")["rows"][0]["negative_slots"] == [slot]
     assert [r["lead_id"] for r in report(rows, DAY, tab="unset")["rows"]] == [3]
@@ -229,6 +250,9 @@ def test_period_includes_fully_paid_deals_and_explains_scope(db):
             )
         sync(db, lead)
     rows = schedule(db)
+    for row in rows:
+        when = row["mount"].isoformat()
+        row["notes"] = dict(paid1=when, plan2=when, plan3=when)
     data = report(rows, DAY, period=2, tab="period")
     card = data["cards"][2]
     assert card["paid"] == data["totals"]["paid"] == "$200"
@@ -237,7 +261,7 @@ def test_period_includes_fully_paid_deals_and_explains_scope(db):
     assert card["paid_open"] == card["paid_settled"] == "$100"
     assert data["totals"]["remaining"] == card["open"] == "$40"
     assert data["conflicts"] == 1 and data["rows"][0]["conflict"]
-    assert report(rows, DAY, tab="open", period=2)["totals"]["paid"] == "$100"
+    assert report(rows, DAY, tab="open", period=2)["totals"]["paid"] == "$0"
     assert report(rows, DAY, tab="review")["rows"][0]["lead_id"] == 2
     assert data["signal_counts"]["unset"] == {"checks": 3, "deals": 2}
     assert data["signals"]["unset"] == "$65"
@@ -247,3 +271,76 @@ def test_period_includes_fully_paid_deals_and_explains_scope(db):
     ]
     assert report(rows, DAY, tab="unset")["totals"]["selected"] == "$65"
     assert report(rows, DAY, tab="period", period=2, search="absent")["cards"] == data["cards"]
+
+
+def test_multiple_months_one_deal_and_status_change(db):
+    lead = make_lead(9, mount_plan=DAY)
+    lead["custom_fields_values"].extend(
+        [
+            {"field_id": fid, "values": [{"value": v}]}
+            for fid, v in [(533651, 10), (533849, 25), (533951, 8)]
+        ]
+    )
+    sync(db, lead)
+    rows = schedule(db)
+    row = rows[0]
+    row["notes"] = dict(plan1="2026-12-15", plan2="2027-01-01")
+    assert report(rows, DAY, period=2, tab="period")["totals"]["remaining"] == "$10"
+    row["statuses"]["1"] = "paid"
+    assert report(rows, DAY, period=2, tab="period")["rows"] == []
+    assert report(rows, DAY, tab="no_paid")["totals"]["selected"] == "$10"
+    assert report(rows, DAY, tab="no_plan")["totals"]["selected"] == "$8"
+    row["notes"]["paid1"] = "2027-01-02"
+    jan = report(rows, date(2027, 1, 5), period=2, tab="period")
+    assert jan["totals"] == dict(total="$35", paid="$10", remaining="$25", selected="$35")
+    assert jan["cards"][2]["paid"] == "$10"
+    assert [p["hit"] for p in jan["rows"][0]["payments"]] == [True, True, False]
+
+
+def test_admin_handoff_and_history(db):
+    from app.gantt.models import GanttDeal
+    from app.gantt.payment_pm import refresh_managers
+
+    def transfer(uid):
+        lead = make_lead(1, mount_plan=DAY)
+        lead["responsible_user_id"] = uid
+        sync(db, lead)
+        return schedule(db)[0]
+
+    transfer(10219178)
+    for uid in [11692878, 8322115, 8349364]:
+        row = transfer(uid)
+        assert row["responsible_id"] == 10219178 and row["crm_owner"]
+    assert transfer(10640566)["responsible_id"] == 10640566
+    assert transfer(11692878)["responsible_id"] == 10640566
+    deal = db.get(GanttDeal, 1)
+    deal.payment_notes = {"comment": "saved"}
+    db.commit()
+    assert schedule(db)[0]["responsible_id"] == 0
+
+    class Client:
+        def iter_pages(self, *args):
+            for idx, uid in [(2, 10640566), (3, 8322115), (1, 10219178)]:
+                yield [
+                    dict(
+                        entity_id=1,
+                        id=str(idx),
+                        created_at=idx,
+                        type="entity_responsible_changed",
+                        value_before=[dict(responsible_user=dict(id=uid))],
+                    )
+                ]
+
+    assert refresh_managers(db, Client())
+    db.commit()
+    row = schedule(db)[0]
+    assert row["responsible_id"] == 10640566 and row["notes"] == {"comment": "saved"}
+    assert not refresh_managers(db, Client())
+    row["amounts"] = {"1": "42"}
+    row["statuses"] = {"1": "unset"}
+    row["notes"]["plan1"] = DAY.isoformat()
+    pm = report([row], DAY, owner=10640566)
+    assert pm["cards"][0]["open"] == "$42"
+    assert [uid for uid, _ in pm["owners"]] == [10640566]
+    assert report([row], DAY, owner=11692878)["rows"] == []
+    assert transfer(10219178)["responsible_id"] == 10219178

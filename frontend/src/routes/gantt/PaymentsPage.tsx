@@ -30,6 +30,8 @@ const tabs = {
   unpaid: 'Не оплачено',
   unset: 'Без статуса',
   review: 'На сверку',
+  no_plan: 'Без плана',
+  no_paid: 'Без даты факта',
 };
 type Tab = keyof typeof tabs;
 interface Payment {
@@ -38,6 +40,8 @@ interface Payment {
   hit: boolean;
   state: keyof typeof labels;
   method: string;
+  day: string | null;
+  plan: string | null;
 }
 interface Balance {
   total: string;
@@ -50,6 +54,7 @@ interface Deal extends Balance {
   number: string;
   url: string;
   responsible: string;
+  crm_owner?: string;
   label: string;
   start: string;
   end: string | null;
@@ -86,6 +91,7 @@ interface Dashboard {
   owners: [number, string][];
   cards: Card[];
   signals: { wait: string; unpaid: string; unset: string };
+  undated: Record<'no_paid' | 'no_plan', { checks: number; amount: string }>;
   reviews: number;
   conflicts: number;
   signal_counts: Record<'wait' | 'unpaid' | 'unset', { deals: number; checks: number }>;
@@ -114,6 +120,7 @@ function Schedule() {
   const [page, setPage] = useState(0);
   const [full, setFull] = useState(false);
   const [detail, setDetail] = useState<Deal | null>(null);
+  const [editing, setEditing] = useState<{ row: Deal; p: Payment } | null>(null);
   const [custom, setCustom] = useState(false);
   const [explain, setExplain] = useState(false);
   const [error, setError] = useState<unknown>(null);
@@ -129,17 +136,14 @@ function Schedule() {
   const card = data?.cards[period];
   const periodActive = ['period', 'open', 'paid', 'expected', 'other'].includes(tab);
   const metric =
-    tab === 'all' || tab === 'period' || tab === 'open'
-      ? 'Остаток'
-      : tab === 'review'
-        ? 'По графику'
-        : tabs[tab];
-  const modal = !!detail || custom || explain;
+    tab === 'all' || tab === 'open' ? 'Остаток' : tab === 'review' ? 'По графику' : tabs[tab];
+  const modal = !!editing || !!detail || custom || explain;
   useEffect(() => {
     if (modal) dialog.current?.showModal();
     else if (dialog.current?.open) dialog.current.close();
   }, [modal]);
   function close() {
+    setEditing(null);
     setDetail(null);
     setCustom(false);
     setExplain(false);
@@ -169,6 +173,28 @@ function Schedule() {
       setSaving(false);
     }
   }
+  function dateButton(row: Deal, p: Payment) {
+    const kind = p.state === 'paid' ? 'Факт' : 'План';
+    return (
+      <button
+        className="checkDate"
+        disabled={busy}
+        title={p.day || 'Указать дату'}
+        aria-label={kind + ' · ' + paymentLabel(p.slot) + ' · ' + row.number}
+        onClick={() => setEditing({ row, p })}
+      >
+        {kind} {p.day ? day(p.day) : '+ дата'}
+      </button>
+    );
+  }
+  function manager(row: Deal) {
+    return (
+      <>
+        {row.responsible}
+        {row.crm_owner && <small className="crmOwner">CRM · {row.crm_owner}</small>}
+      </>
+    );
+  }
   function picker(row: Deal, p: Payment) {
     return (
       <PaymentMethodPicker
@@ -184,13 +210,12 @@ function Schedule() {
       <div className="mr" key={row.lead_id}>
         <a className="dnum" href={row.url} target="_blank" rel="noreferrer" title="Открыть в amoCRM">
           <b>{row.number}</b>
-          <small>{row.responsible}</small>
+          <small>{manager(row)}</small>
         </a>
         <div className="dstate">
           <span
             className={
-              'badge ' +
-              (row.label === 'Оплачено' ? 'green' : row.label === 'Ожидаем' ? 'blue' : 'gold')
+              'badge ' + (row.label === 'Оплачено' ? 'green' : row.label === 'Ожидаем' ? 'blue' : 'gold')
             }
           >
             {row.label}
@@ -220,6 +245,7 @@ function Schedule() {
                   <strong>{p.amount}</strong>
                   <span>{labels[p.state]}</span>
                 </div>
+                {dateButton(row, p)}
                 {picker(row, p)}
               </div>
             ) : (
@@ -265,7 +291,7 @@ function Schedule() {
   }
   const rows = data?.rows ?? [];
   const ledger = rows.flatMap((row) =>
-    row.payments.filter((p) => p.hit || tab === 'all' || tab === 'period').map((p) => ({ row, p })),
+    row.payments.filter((p) => p.hit || tab === 'all').map((p) => ({ row, p })),
   );
   const count = mode === 'deals' ? rows.length : ledger.length;
   const size = 50;
@@ -342,9 +368,7 @@ function Schedule() {
                     <span className="ttl">{c.title}</span>
                     <span className="small">{range(c)}</span>
                   </span>
-                  <span className="cap">
-                    Остаток по сделкам · {c.with_balance} из {c.deals}
-                  </span>
+                  <span className="cap">План к получению · сделок за период {c.deals}</span>
                   <span className="big">{c.open}</span>
                   <span className="pair">
                     Ожидаем оплату <b>{c.wait}</b>
@@ -353,19 +377,33 @@ function Schedule() {
                     Прочий остаток <b>{c.other}</b>
                   </span>
                   <span className="pair">
-                    Оплачено за всё время <b>{c.paid}</b>
+                    Поступило за период <b>{c.paid}</b>
                   </span>
                 </button>
               ))}
             </div>
             <div className="between caption">
               <span>
-                <b>Период работ, не поступлений.</b> Дат зачисления нет. Оплата по сделкам учитывается
-                за всё время.
+                <b>По датам чеков.</b> Для оплаченных нужен факт, для остальных — план. Чеки без даты в
+                карточки не входят.
               </span>
               <button className="clear" onClick={() => setExplain(true)}>
                 Как считаем и чего не хватает
               </button>
+            </div>
+            <div className="missingDates">
+              {(['no_plan', 'no_paid'] as const).map((t) => (
+                <button
+                  key={t}
+                  className={selectClass(tab === t)}
+                  aria-pressed={tab === t}
+                  onClick={() => filter({ tab: t })}
+                >
+                  {t === 'no_plan' ? 'Нет плановой даты' : 'Оплачено без даты поступления'}
+                  <b>{data.undated[t].amount}</b>
+                  <span>Чеков · {data.undated[t].checks}</span>
+                </button>
+              ))}
             </div>
             <div className="portfolioTitle">
               <b>{filters.archive ? 'Все годы, включая архив' : 'Все работы с 2026 года'}</b>
@@ -450,9 +488,9 @@ function Schedule() {
               </div>
               {periodActive && (
                 <div className="scopeNote">
-                  <b>Работы · {range(card)}</b>
+                  <b>Платежи · {range(card)}</b>
                   <span>
-                    Оплачено по всем сделкам ({card.deals}) <b>{card.paid}</b>
+                    Поступило за период по сделкам ({card.deals}) <b>{card.paid}</b>
                   </span>
                   <span>
                     По сделкам с остатком ({card.with_balance}) <b>{card.paid_open}</b>
@@ -470,11 +508,13 @@ function Schedule() {
                   </span>
                   {data.unset_months.map((item) => (
                     <span key={item.month}>
-                      {new Date(item.month + '-01T12:00:00Z').toLocaleDateString('ru-RU', {
-                        month: 'short',
-                        year: 'numeric',
-                        timeZone: 'UTC',
-                      })}{' '}
+                      {item.month
+                        ? new Date(item.month + '-01T12:00:00Z').toLocaleDateString('ru-RU', {
+                            month: 'short',
+                            year: 'numeric',
+                            timeZone: 'UTC',
+                          })
+                        : 'Без плана'}{' '}
                       · чеков {item.checks} · <b>{item.amount}</b>
                     </span>
                   ))}
@@ -568,6 +608,7 @@ function Schedule() {
                           'Монтаж',
                           'Сумма',
                           'Статус',
+                          'Дата платежа',
                           'Способ',
                           'Комментарий',
                         ].map((h) => (
@@ -583,7 +624,7 @@ function Schedule() {
                               {row.number}
                             </a>
                           </td>
-                          <td>{row.responsible}</td>
+                          <td>{manager(row)}</td>
                           <td>{paymentLabel(p.slot)}</td>
                           <td>{day(row.concrete)}</td>
                           <td>{day(row.mount)}</td>
@@ -591,6 +632,7 @@ function Schedule() {
                             <b>{p.amount}</b>
                           </td>
                           <td>{labels[p.state]}</td>
+                          <td>{dateButton(row, p)}</td>
                           <td className="matrix">
                             <div className="check">{picker(row, p)}</div>
                           </td>
@@ -638,7 +680,13 @@ function Schedule() {
                   )}
                 </div>
                 <div className="balFooter">
-                  <span>Итого по сделкам ({rows.length})</span>
+                  <span>
+                    Итого{' '}
+                    {periodActive || tab === 'no_plan' || tab === 'no_paid'
+                      ? 'по выбранным чекам'
+                      : 'по сделкам'}{' '}
+                    ({rows.length} сделок)
+                  </span>
                   <span>
                     Сумма <strong>{data.totals.total}</strong>
                   </span>
@@ -655,8 +703,8 @@ function Schedule() {
               </div>
             </section>
             <p className="small">
-              Рамкой выделены чеки, вошедшие в выбранную сумму. Номер открывает amoCRM, комментарий —
-              карточку сделки. Без сумм в amoCRM · {data.missing}.
+              Рамкой выделены выбранные чеки. Баланс сделки показан за всё время. Номер открывает amoCRM,
+              комментарий — карточку сделки. Без сумм в amoCRM · {data.missing}.
             </p>
           </>
         )}
@@ -672,17 +720,67 @@ function Schedule() {
       >
         <div className="between">
           <h2>
-            {detail
-              ? 'Сделка ' + detail.number
-              : custom
-                ? 'Период работ'
-                : 'Как считаем и чего не хватает'}
+            {editing
+              ? paymentLabel(editing.p.slot) + ' · ' + editing.row.number
+              : detail
+                ? 'Сделка ' + detail.number
+                : custom
+                  ? 'Период платежей'
+                  : 'Как считаем и чего не хватает'}
           </h2>
           <button onClick={close} disabled={saving}>
             Закрыть
           </button>
         </div>
         {modal && alert}
+        {editing && (
+          <form
+            className="blk"
+            onSubmit={(e) => {
+              e.preventDefault();
+              const value = String(new FormData(e.currentTarget).get('date'));
+              const { row, p } = editing;
+              void save(row, (p.state === 'paid' ? 'paid' : 'plan') + p.slot, p.day || '', value);
+            }}
+          >
+            <p>
+              {editing.p.amount} · {labels[editing.p.state]}
+            </p>
+            {editing.p.state === 'paid' && editing.p.plan && (
+              <p>
+                Планировали на {day(editing.p.plan)} {editing.p.plan.slice(0, 4)}
+              </p>
+            )}
+            <label>
+              {editing.p.state === 'paid' ? 'Дата поступления' : 'Плановая дата оплаты'}
+              <input
+                type="date"
+                name="date"
+                defaultValue={editing.p.day || ''}
+                max={editing.p.state === 'paid' ? data?.today : undefined}
+                disabled={saving}
+              />
+            </label>
+            <p className="small">Дата сохраняется в расписании. Статус и сумма поступают из amoCRM.</p>
+            <div className="tools">
+              <button className="primary" disabled={saving}>
+                Сохранить дату
+              </button>
+              {editing.p.day && (
+                <button
+                  type="button"
+                  disabled={saving}
+                  onClick={() => {
+                    const { row, p } = editing;
+                    void save(row, (p.state === 'paid' ? 'paid' : 'plan') + p.slot, p.day || '', '');
+                  }}
+                >
+                  Убрать дату
+                </button>
+              )}
+            </div>
+          </form>
+        )}
         {custom && card && (
           <form
             className="blk"
@@ -726,14 +824,14 @@ function Schedule() {
         {explain && (
           <div className="blk">
             <p>
-              Неделя идёт с понедельника по воскресенье по Флориде. Если в amoCRM нет даты окончания
-              проекта, берём окончание бетона для работ только по бетону или расчётную дату окончания из
-              Ганта. Если она неизвестна, используем первую дату работ. В колонке «Монтаж» показана
-              фактическая дата, пока её нет — плановая.
+              Неделя идёт с понедельника по воскресенье по Флориде. Выберите «План» на чеке, чтобы
+              указать ожидаемую дату оплаты. После смены статуса в amoCRM на «Оплачено» укажите «Факт» по
+              дате зачисления. План сохранится для справки.
             </p>
             <p>
-              «Оплачено» означает сумму чеков со статусом «Оплачено» в amoCRM за всё время. Чтобы узнать
-              поступления за месяц, нужны подтверждённые суммы и даты зачислений по каждому чеку.
+              В карточки и итоги периода входят только чеки с соответствующей датой. Баланс в строке
+              всегда относится ко всей сделке. Даты работ не заменяют даты платежей. Если в CRM назначен
+              администратор, показываем последнего известного PM.
             </p>
             <p>
               «Ожидаем» включает только явный статус «Ожидаем оплату». Прочий остаток включает чеки «Не
@@ -785,8 +883,8 @@ function Schedule() {
             </div>
             {!!detail.negative_slots.length && (
               <p className="gold">
-                Проверьте отрицательные суммы в amoCRM по чекам №{detail.negative_slots.join(', №')}.
-                Они исключены из расчёта.
+                Проверьте отрицательные суммы в amoCRM по чекам №{detail.negative_slots.join(', №')}. Они
+                исключены из расчёта.
               </p>
             )}
             {detail.conflict && (

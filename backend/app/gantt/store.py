@@ -24,6 +24,7 @@ from app.gantt.models import (
     GanttWork,
 )
 from app.gantt.payment_fields import payment_fields
+from app.gantt.payment_pm import remember_pm
 from app.gantt.rules import WorkDraft, build_works, decode_html, extract_deal, norm_text
 
 MOUNT_SECTION = "mount"
@@ -288,6 +289,7 @@ def apply_lead(
     deal.deal_number = clip(snapshot.deal_number, NUMBER_LENGTH)
     deal.name = snapshot.name
     if "responsible_user_id" in lead:
+        remember_pm(deal, snapshot)
         deal.responsible_user_id = snapshot.responsible_user_id
     deal.pipeline_id = snapshot.pipeline_id
     deal.status_id = snapshot.status_id

@@ -14,6 +14,7 @@ from app.core.database import SessionLocal, engine
 from app.gantt.config import GanttSettings
 from app.gantt.history_sync import import_history
 from app.gantt.models import GanttDeal, GanttSettingsRow, GanttSyncState, GanttWork
+from app.gantt.payment_pm import refresh_managers
 from app.gantt.store import apply_lead
 from app.gantt.sync import SyncContext, run_reference_cycle
 from app.gantt.worker import acquire_lock, release_lock
@@ -211,7 +212,7 @@ def run(stop):
     if lock is None:
         raise RuntimeError("Gantt sync already running")
     try:
-        reconcile = reference = history = recent = 0
+        reconcile = reference = history = recent = managers = 0
         first_recent = True
         last_check = int(time.time()) - 60
         while not stop.is_set():
@@ -252,6 +253,14 @@ def run(stop):
                         last_check = until
                     except Exception as exc:
                         log.error("CRM incremental read failed: %s", type(exc).__name__)
+                if time.monotonic() >= managers:
+                    managers = time.monotonic() + 15
+                    try:
+                        with SessionLocal.begin() as db:
+                            if refresh_managers(db, client):
+                                managers = time.monotonic() + 2
+                    except Exception as exc:
+                        log.error("Payment PM refresh failed: %s", type(exc).__name__)
                 if time.monotonic() >= history:
                     history = time.monotonic() + 120
                     try:

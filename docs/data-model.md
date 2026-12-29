@@ -613,7 +613,7 @@ erDiagram
     GanttDeal {
         jsonb payment_statuses "ADR-0111, paid, waiting, unpaid, unset или unknown по номерам 1–5"
         jsonb payment_amounts "ADR-0113, суммы 1–5, budget, paid_in_full, finish и concrete_end в ISO, NULL до синхронизации"
-        jsonb payment_notes "локальные comment и method1–method5"
+        jsonb payment_notes "локальные comment, methodN, planN и paidN (ISO), N от 1 до 5, кэш _pm и _pm_checked, ADR-0120"
         bigint responsible_user_id "текущий ответственный amoCRM, nullable"
         bigint lead_id PK
         string deal_number

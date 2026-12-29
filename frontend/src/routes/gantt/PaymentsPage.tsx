@@ -406,7 +406,7 @@ function Schedule({ personal }: { personal: boolean }) {
                 по всем датам
               </span>
               <span className="dateHint">
-                В карточках выше оплаченные чеки учтены по факту, остальные по плану
+                В карточках периодов оплаченные чеки учтены по факту, остальные по плану
               </span>
               <button className="clear" onClick={() => setExplain(true)}>
                 Как считаем и чего не хватает

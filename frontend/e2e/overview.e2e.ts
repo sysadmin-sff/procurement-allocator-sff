@@ -71,6 +71,30 @@ test('multiple products, amount mode and small viewports', async ({ page }, info
   }
 });
 
+test('dashboard uses both columns on wide screens and preserves the month', async ({ page }, info) => {
+  await page.getByRole('button', { name: /^Март, Факт/ }).click();
+  const cards = page.getByRole('region', { name: 'Итоги за период' });
+  const trends = page.getByRole('heading', { name: 'Динамика расходов' });
+  for (const width of [3440, 2560, 2334, 2333, 1920, 1440, 1280, 1024, 768, 390, 320]) {
+    await page.setViewportSize({ width, height: width >= 2334 ? 1440 : 900 });
+    if ([3440, 1440, 390].includes(width))
+      await page.screenshot({ path: info.outputPath(width + '.png') });
+    const left = (await cards.boundingBox())!;
+    const right = (await trends.boundingBox())!;
+    expect.soft(await page.evaluate(() => document.documentElement.scrollWidth), String(width)).toBe(width);
+    expect.soft(left.x, String(width)).toBeLessThan(width * 0.05);
+    if (width >= 2334) {
+      expect.soft(right.x).toBeGreaterThan(left.x + left.width);
+      expect.soft(right.y).toBeLessThan(left.y + left.height);
+    } else {
+      expect.soft(right.y).toBeGreaterThan(left.y + left.height);
+    }
+    await expect(page.getByLabel('Месяц', { exact: true })).toHaveValue('3');
+  }
+  await page.getByRole('button', { name: 'Сумма, тыс. $' }).click();
+  await expect(page.getByRole('button', { name: 'Сумма, тыс. $' })).toHaveAttribute('aria-pressed', 'true');
+});
+
 test('selects each metric and keeps the month across layouts', async ({ page }) => {
   for (const label of ['Расходы', 'Прибыль', 'Проекты']) {
     const tab = page.getByRole('button', { name: label, exact: true });

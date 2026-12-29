@@ -10,9 +10,7 @@
   container-type: inline-size;
   min-width: 0;
   width: 100%;
-  max-width: 1624px;
-  margin-inline: auto;
-  padding: 22px clamp(12px, 2vw, 36px) 42px;
+  padding: 22px max(12px, 2vw) 42px;
   color: var(--ink);
   font: 14px/1.4 var(--font-body);
   font-variant-numeric: tabular-nums;
@@ -691,6 +689,39 @@
   display: block;
   width: 100%;
   margin-top: 6px;
+}
+@container (min-width: 2100px) {
+  #sfcp .main {
+    grid-template-columns: clamp(410px, 20cqw, 620px) minmax(0, 1fr);
+    grid-template-rows: auto auto auto 1fr;
+    column-gap: 22px;
+    align-items: start;
+  }
+  #sfcp .main > * {
+    grid-column: 1 / -1;
+  }
+  #sfcp .main > .tiles {
+    grid-column: 1;
+    grid-row: span 4;
+    grid-template-columns: minmax(0, 1fr);
+  }
+  @media (min-height: 800px) {
+    #sfcp .main > .tiles {
+      position: sticky;
+      top: 16px;
+    }
+  }
+  #sfcp .main > :is(.caption, .risk, .mg, p.small) {
+    grid-column: 2;
+  }
+  #sfcp .mr {
+    gap: 14px;
+    padding-block: 10px;
+    font-size: 14px;
+  }
+  #sfcp .cheqs {
+    gap: 10px;
+  }
 }
 @container (max-width:1270px) {
   #sfcp .mr {

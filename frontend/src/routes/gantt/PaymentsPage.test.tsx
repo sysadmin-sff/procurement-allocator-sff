@@ -4,65 +4,9 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { http } from '../../api/client';
 import { AuthContext } from '../../auth/AuthContext';
 import { PaymentsPage } from './PaymentsPage';
+import { fixture, row } from './payments.fixture';
 
 afterEach(() => vi.restoreAllMocks());
-
-const row = {
-  lead_id: 15,
-  number: '#4672',
-  concrete: '2026-12-10',
-  mount: '2026-12-14',
-  start: '2026-12-14',
-  end: '2026-12-23',
-  negative_slots: [],
-  label: 'Частично',
-  responsible: 'Анна',
-  anchor: '2026-12-23',
-  url: 'https://example.com',
-  comment: 'Контроль после монтажа',
-  payments: [
-    { slot: '1', amount: '$2,500', state: 'paid', method: 'ACH', hit: false },
-    { slot: '2', amount: '$11,329', state: 'waiting', method: '', hit: true },
-  ],
-  total: '$13,829',
-  paid: '$2,500',
-  remaining: '$11,329',
-  share: 18.1,
-  selected: '$11,329',
-  budget: '$13,829',
-};
-const fixture = {
-  today: '2026-12-23',
-  synced: '2026-12-23T16:30:00Z',
-  owners: [[1, 'Анна']],
-  cards: ['Эта неделя', 'Следующая неделя', 'Декабрь'].map((title) => ({
-    title,
-    deals: 12,
-    with_balance: 6,
-    settled: 6,
-    paid_open: '$100,000',
-    paid_settled: '$110,369',
-    start: '2026-12-21',
-    end: '2026-12-27',
-    open: '$112,050',
-    wait: '$25,405',
-    other: '$86,645',
-    paid: '$210,369',
-  })),
-  undated: { no_plan: { checks: 1, amount: '$11,329' }, no_paid: { checks: 1, amount: '$2,500' } },
-  signals: { wait: '$19,000', unpaid: '$22,000', unset: '$106,000' },
-  signal_counts: {
-    wait: { checks: 2, deals: 2 },
-    unpaid: { checks: 4, deals: 3 },
-    unset: { checks: 10, deals: 5 },
-  },
-  conflicts: 1,
-  unset_months: [{ month: '2026-12', amount: '$106,000', checks: 10 }],
-  reviews: 6,
-  missing: 1,
-  rows: [row],
-  totals: row,
-};
 
 function open(role: 'admin' | 'superadmin', data = fixture) {
   const get = vi.spyOn(http, 'get').mockResolvedValue(data);

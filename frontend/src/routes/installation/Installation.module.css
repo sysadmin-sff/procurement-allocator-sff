@@ -13,8 +13,8 @@
   box-sizing: border-box;
 }
 .overviewPage {
-  max-width: 1624px;
-  margin-inline: auto;
+  container-type: inline-size;
+  padding-inline: max(12px, 2vw);
 }
 .head,
 .info,

@@ -46,7 +46,6 @@
   color: var(--teal);
 }
 .pm-scope .bound {
-  max-width: 1260px;
   width: 94%;
   margin: auto;
 }
@@ -121,6 +120,42 @@
 }
 .pm-scope .pm-main {
   padding-bottom: 36px;
+}
+@media (min-width: 2400px) {
+  .pm-scope .pm-main:has(> .pm-overview) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr);
+    grid-template-rows: auto auto auto auto 1fr;
+    grid-template-areas:
+      "warning warning"
+      "overview deadlines"
+      "overview notice"
+      "overview activity"
+      "overview tasks";
+    column-gap: clamp(20px, 1vw, 40px);
+    align-items: start;
+    padding-top: 15px;
+  }
+  .pm-scope .pm-main > .pm-overview {
+    grid-area: overview;
+    padding-top: 0;
+  }
+  .pm-scope .pm-main:has(> .pm-overview) > [role="alert"] {
+    grid-area: warning;
+    margin-bottom: 12px;
+  }
+  .pm-scope .pm-main:has(> .pm-overview) > .top {
+    grid-area: deadlines;
+  }
+  .pm-scope .pm-main:has(> .pm-overview) > .notice {
+    grid-area: notice;
+  }
+  .pm-scope .pm-main:has(> .pm-overview) > .activity {
+    grid-area: activity;
+  }
+  .pm-scope .pm-main:has(> .pm-overview) > .list {
+    grid-area: tasks;
+  }
 }
 .pm-scope .heading {
   padding: 22px 0;
@@ -539,6 +574,15 @@ body:has(.pm-scope dialog[open]) {
     gap: 9px;
   }
 }
+@media (min-width: 621px) and (max-width: 960px) {
+  .pm-scope .activity {
+    grid-template-columns: repeat(2, 1fr);
+    row-gap: 18px;
+  }
+  .pm-scope .activity > div:nth-child(3) {
+    border-left: 0;
+  }
+}
 @media (max-width: 840px) {
   .pm-scope .top {
     grid-template-columns: 1fr;
@@ -563,9 +607,6 @@ body:has(.pm-scope dialog[open]) {
   }
 }
 @media (max-width: 620px) {
-  .pm-scope .bound {
-    width: 94%;
-  }
   .pm-scope .context {
     font-size: 0;
     gap: 0;

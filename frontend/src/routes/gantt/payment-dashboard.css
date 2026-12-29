@@ -451,6 +451,30 @@
   border-color: var(--accent);
   background: #f5faf9;
 }
+#sfcp .settled {
+  --check-bg: #e1f5eb;
+  --check-ink: #116344;
+}
+#sfcp .doubt {
+  --check-bg: #fff2d6;
+  --check-ink: #875109;
+}
+#sfcp .delay {
+  --check-bg: #ffe8e7;
+  --check-ink: #ac3035;
+}
+#sfcp :is(.check, .paymentStatus):is(.settled, .doubt, .delay) {
+  background: var(--check-bg);
+  color: var(--check-ink);
+}
+#sfcp .paymentStatus:is(.settled, .doubt, .delay) {
+  padding: 3px 7px;
+  border-radius: 6px;
+  font-weight: 600;
+}
+#sfcp .check:is(.settled, .doubt, .delay) .methodPick {
+  color: var(--ink);
+}
 #sfcp .payInfo {
   display: grid;
   justify-items: center;
@@ -463,10 +487,7 @@
   letter-spacing: -0.025em;
 }
 #sfcp .statusText {
-  color: var(--muted);
-}
-#sfcp .settled .statusText {
-  color: var(--accent);
+  color: var(--check-ink, var(--muted));
 }
 #sfcp .settled .statusText:before {
   content: '✓ ';

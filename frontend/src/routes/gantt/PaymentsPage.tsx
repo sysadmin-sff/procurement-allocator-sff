@@ -638,7 +638,9 @@ function Schedule() {
                           <td>
                             <b>{p.amount}</b>
                           </td>
-                          <td>{labels[p.state]}</td>
+                          <td>
+                            <span className={'paymentStatus ' + colors[p.state]}>{labels[p.state]}</span>
+                          </td>
                           <td>{dateButton(row, p)}</td>
                           <td className="matrix">
                             <div className="check">{picker(row, p)}</div>
@@ -904,7 +906,8 @@ function Schedule() {
               <div key={p.slot} className="between line">
                 <b>{paymentLabel(p.slot)}</b>
                 <span>
-                  {p.method || 'Уточнить'} · {labels[p.state]}
+                  {p.method || 'Уточнить'} ·{' '}
+                  <span className={'paymentStatus ' + colors[p.state]}>{labels[p.state]}</span>
                 </span>
                 <b>{p.amount}</b>
               </div>

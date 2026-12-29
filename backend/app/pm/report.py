@@ -294,7 +294,7 @@ def report(start, end, tasks, channels, missing, *, narrowed=False, decisions=No
     for pm in ["team", *PEOPLE.values()]:
         users = [channels.get(str(i), {}) for i, name in PEOPLE.items() if pm in ("team", name)]
         work[pm] = {}
-        for k in ("call", "sms", "calendar"):
+        for k in ("call", "sms", "gmail", "calendar"):
             values = activity(users, k, start, end, narrowed)
             if values is not None:
                 work[pm][k] = values

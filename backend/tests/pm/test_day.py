@@ -117,7 +117,7 @@ def test_weighted_example():
     assert kpi(group, cases)["score"] == 8.7
 
 
-def test_calendar_only_and_daily_counts(monkeypatch):
+def test_calendar_daily_counts_when_gmail_unavailable(monkeypatch):
     from unittest.mock import Mock
 
     from app.pm import channels
@@ -129,15 +129,60 @@ def test_calendar_only_and_daily_counts(monkeypatch):
     event = {"id": "1", "status": "confirmed", "start": {"dateTime": "2026-03-09T01:00:00Z"}}
 
     def fetch(url, *_):
+        if "gmail.googleapis.com" in url:
+            raise RuntimeError("Unavailable")
         assert "/calendar/" in url
         return {"items": [event, event, {**event, "id": "2", "status": "cancelled"}]}
 
     monkeypatch.setattr(channels, "request", fetch)
     data = channels.collect(START, END, {J: "j@example.com", R: "r@example.com"})
-    assert factory.call_count == 2 and factory.call_args.kwargs["scopes"] == [
-        "https://www.googleapis.com/auth/calendar.events.owned.readonly"
-    ]
+    assert [c.kwargs["scopes"] for c in factory.call_args_list] == [
+        ["https://www.googleapis.com/auth/calendar.events.owned.readonly"],
+        ["https://www.googleapis.com/auth/gmail.metadata"],
+    ] * 2
     assert data[str(J)] == {
         "calendar": {"total": 1},
         "daily": {"calendar": {"2026-03-08": {"total": 1}}},
     }
+
+
+def test_mail_counts_metadata_only_and_partial_team(monkeypatch):
+    from app.pm import channels
+    from app.pm.report import activity
+
+    monkeypatch.setattr(channels, "_mail_cache", {})
+    monkeypatch.setattr(channels, "google_headers", lambda mail, scope: mail)
+    monkeypatch.setattr(channels, "ring", lambda *_: iter(()))
+    messages = {
+        "later": (END, []),
+        "sent": (END - 1, ["SENT", "INBOX"]),
+        "draft": (START + 1, ["DRAFT"]),
+        "archived": (START, []),
+        "early": (START - 1, ["INBOX"]),
+    }
+
+    def fetch(url, user, params):
+        if "/calendar/" in url or user == "r@example.com":
+            raise RuntimeError
+        if url.endswith("/messages"):
+            assert params["fields"] == "nextPageToken,messages(id)"
+            assert params["includeSpamTrash"] == "false" and "q" not in params
+            if "pageToken" in params:
+                return {"messages": [{"id": i} for i in ("sent", "archived", "early")]}
+            return {
+                "messages": [{"id": i} for i in ("later", "sent", "draft")],
+                "nextPageToken": "next",
+            }
+        assert params == {"format": "metadata", "fields": "internalDate,labelIds"}
+        t, labels = messages[url.rsplit("/", 1)[1]]
+        return {"internalDate": str(t * 1000), "labelIds": labels}
+
+    monkeypatch.setattr(channels, "request", fetch)
+    data = channels.collect(START, END, {J: "j@example.com", R: "r@example.com"})
+    counts = dict(total=2, incoming=1, outgoing=1)
+    assert data[str(J)] == {"gmail": counts, "daily": {"gmail": {"2026-03-08": counts}}}
+    assert activity(list(data.values()), "gmail", START, END, True) is None
+    assert activity([data[str(J)]], "gmail", START, END, True) == counts
+    assert activity([data[str(J)]], "gmail", END, END + 86400, True) == dict(
+        total=0, incoming=0, outgoing=0
+    )

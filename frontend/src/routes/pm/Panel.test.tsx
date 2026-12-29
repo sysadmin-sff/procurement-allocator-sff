@@ -96,6 +96,7 @@ HTMLDialogElement.prototype.showModal ??= function () {
 it('shows the dashboard, distinguishes missing data and opens the review without changing filters', async () => {
   const data = snapshot();
   const empty = { ok: 0, total: 0, weight: 1, score: null };
+  data.work.team.gmail = { total: 8, incoming: 8, outgoing: 0 };
   data.panels.day.team.kpi = {
     score: 0,
     coverage: 1,
@@ -124,6 +125,9 @@ it('shows the dashboard, distinguishes missing data and opens the review without
   render(<Panel api={api} embedded />);
   expect(await screen.findByText('0,0')).toBeVisible();
   expect(screen.getByText('Нет среза')).toBeVisible();
+  await user.click(screen.getByRole('button', { name: /Email\s*8\s*Исх. · 0/ }));
+  expect(screen.getByText('Всего 8 · Входящие 8 · Отправлено 0')).toBeVisible();
+  await user.click(screen.getByLabelText('Закрыть'));
   await user.click(screen.getByText('Расчёт'));
   expect(screen.getByText(/вклад 0 балла/)).toBeVisible();
   await user.click(screen.getByLabelText('Закрыть'));
@@ -221,6 +225,7 @@ it('requests an inclusive date range and keeps it for notes', async () => {
 it('separates outgoing activity from totals and handles pre-breakdown snapshots', async () => {
   const data = snapshot();
   data.work.team = {
+    gmail: { total: 11, incoming: 8, outgoing: 3 },
     call: {
       total: 50,
       incoming: 14,
@@ -246,6 +251,9 @@ it('separates outgoing activity from totals and handles pre-breakdown snapshots'
   window.PM_DATA = data;
   render(<Panel />);
   const card = screen.getByText('Исходящие 36').parentElement;
+  expect(screen.getByText('Email · всего 11').parentElement).toHaveTextContent(
+    'Отправлено 3Входящие 8',
+  );
   expect(card).toHaveTextContent('Внешние 34 · Внутренние 2');
   expect(card).toHaveTextContent('Принято 4 · Пропущено 5 · Голосовая почта 5');
   expect(screen.getByText('Отправлено 38').parentElement).toHaveTextContent(

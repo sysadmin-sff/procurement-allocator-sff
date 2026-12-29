@@ -236,7 +236,12 @@ export function Overview({
       w.sms ? 'Исх. · ' + w.sms.outgoing : 'Нет данных',
       channels,
     ],
-    ['Email', null, 'Отключено', () => show('mail')],
+    [
+      'Email',
+      w.gmail?.total,
+      w.gmail ? 'Исх. · ' + w.gmail.outgoing : 'Нет данных',
+      () => show('mail'),
+    ],
     [
       'Встречи',
       w.calendar?.total,
@@ -415,8 +420,18 @@ export function Overview({
           ) : detail === 'mail' ? (
             <>
               <h2>Email</h2>
+              <p>{dateLabel}</p>
+              {w.gmail ? (
+                <p>
+                  Всего {w.gmail.total} · Входящие {w.gmail.incoming} · Отправлено{' '}
+                  {w.gmail.outgoing}
+                </p>
+              ) : (
+                <p>За выбранный период нет данных Gmail.</p>
+              )}
               <p>
-                Почта отключена на весь период {dateLabel}. Письма не читаются.
+                Учитываем отдельные письма, включая архив. Черновики, спам и
+                корзину пропускаем. Темы, тексты и вложения не загружаем.
               </p>
             </>
           ) : detail === 'history' ? (

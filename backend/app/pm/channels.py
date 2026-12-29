@@ -5,6 +5,7 @@ import os
 import sys
 import time
 from collections import Counter, defaultdict
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from pathlib import Path
 from zoneinfo import ZoneInfo
@@ -158,15 +159,18 @@ class GoogleOnly(Request):
         return super().__call__(url, **kwargs)
 
 
-def google(mail, start, end):
-    scope = "calendar.events.owned.readonly"
+def google_headers(mail, scope):
     creds = service_account.Credentials.from_service_account_file(
         str(SECRETS / "google-workspace.json"),
         scopes=["https://www.googleapis.com/auth/" + scope],
         subject=mail,
     )
     creds.refresh(GoogleOnly())
-    headers = {"Authorization": "Bearer " + creds.token}
+    return {"Authorization": "Bearer " + creds.token}
+
+
+def google(mail, start, end):
+    headers = google_headers(mail, "calendar.events.owned.readonly")
     params = dict(
         timeMin=iso(start),
         timeMax=iso(end),
@@ -198,6 +202,68 @@ def google(mail, start, end):
         params["pageToken"] = page["nextPageToken"]
 
 
+_mail_cache = {}
+
+
+def gmail(mail, start, end):
+    headers = google_headers(mail, "gmail.metadata")
+    url = "https://gmail.googleapis.com/gmail/v1/users/me/messages"
+    params = {
+        "fields": "nextPageToken,messages(id)",
+        "includeSpamTrash": "false",
+        "maxResults": 100,
+    }
+    previous = _mail_cache.setdefault(mail, {})
+    current = {}
+    seen = set()
+    daily = defaultdict(Counter)
+    counts = Counter(total=0, incoming=0, outgoing=0)
+    deadline = time.monotonic() + 240
+
+    def metadata(mid):
+        if mid in previous:
+            return previous[mid]
+        if time.monotonic() >= deadline:
+            raise TimeoutError("Gmail sync")
+        data = request(
+            f"{url}/{mid}", headers, {"format": "metadata", "fields": "internalDate,labelIds"}
+        )
+        labels = set(data.get("labelIds", []))
+        direction = "outgoing" if "SENT" in labels else "incoming"
+        if labels.intersection({"DRAFT", "SPAM", "TRASH"}):
+            direction = None
+        return int(data["internalDate"]) // 1000, direction
+
+    # gmail.metadata does not allow a date query. Stop after a full older page.
+    with ThreadPoolExecutor(max_workers=5) as pool:
+        while True:
+            if time.monotonic() >= deadline:
+                raise TimeoutError("Gmail sync")
+            page = request(url, headers, params)
+            ids = list(dict.fromkeys(x["id"] for x in page.get("messages", [])))
+            fresh = [mid for mid in ids if mid not in seen]
+            seen.update(fresh)
+            older = bool(fresh) and len(fresh) == len(ids)
+            for mid, (stamp, direction) in zip(fresh, pool.map(metadata, fresh), strict=True):
+                if direction is not None:
+                    # Keep progress across timeouts, but never publish partial counts.
+                    previous[mid] = current[mid] = (stamp, direction)
+                if stamp < start:
+                    continue
+                older = False
+                if direction is None or stamp >= end:
+                    continue
+                bucket = daily[datetime.fromtimestamp(stamp, ET).date().isoformat()]
+                for key in ("total", direction):
+                    counts[key] += 1
+                    bucket[key] += 1
+            if older or not page.get("nextPageToken"):
+                break
+            params["pageToken"] = page["nextPageToken"]
+    _mail_cache[mail] = current
+    return {**counts, "daily": daily}
+
+
 def collect(start, end, users=None):
     users = {str(k): v for k, v in (USERS if users is None else users).items()}
     if set(users) != {"10219178", "10640566"}:
@@ -211,12 +277,13 @@ def collect(start, end, users=None):
         # An unavailable source is omitted, never replaced with zero.
         pass
     for uid, mail in users.items():
-        try:
-            v = google(mail, start, end)
-            out[uid]["daily"]["calendar"] = v.pop("daily")
-            out[uid]["calendar"] = v
-        except Exception:
-            continue
+        for key, reader in (("calendar", google), ("gmail", gmail)):
+            try:
+                v = reader(mail, start, end)
+                out[uid]["daily"][key] = v.pop("daily")
+                out[uid][key] = v
+            except Exception:
+                continue
     return out
 
 

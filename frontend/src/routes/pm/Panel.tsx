@@ -110,7 +110,7 @@ type Snapshot = {
   rows: Record<number, Task>;
   labels: Record<State, string>;
   panels: Record<Mode, Record<PM, Group>>;
-  work: Record<PM, Partial<Record<'call' | 'sms' | 'calendar', Activity>>>;
+  work: Record<PM, Partial<Record<'call' | 'sms' | 'gmail' | 'calendar', Activity>>>;
   notes: Record<number, { note: string; created: string; author?: string }[]>;
   sync?: { attempt: string; ok: boolean };
 };
@@ -163,6 +163,7 @@ const names = {
 };
 const states: State[] = ['ok', 'late', 'open', 'empty', 'pending', 'review'];
 const icons = {
+  gmail: 'M3 5h18v14H3zM3 6l9 7 9-7',
   call: 'M6 3h3l2 5-2 2a15 15 0 0 0 5 5l2-2 5 2v3q0 3-3 3C10 20 4 14 3 6q0-3 3-3Z',
   sms: 'M4 4h16a1 1 0 0 1 1 1v12H9l-6 4V5a1 1 0 0 1 1-1ZM7 9h10M7 13h6',
   calendar: 'M4 5h16v16H4zM4 10h16M8 3v4m8-4v4M8 14h1m4 0h1m-6 3h1',
@@ -535,7 +536,7 @@ export function Panel({
           <button onClick={() => setInfo(true)}>Методика</button>
         </div>
         <section ref={activity} className="activity panel">
-          {(['call', 'sms', 'calendar'] as const).map((k) => {
+          {(['call', 'sms', 'gmail', 'calendar'] as const).map((k) => {
             const v = a[k];
             return (
               <div key={k}>
@@ -544,11 +545,16 @@ export function Panel({
                 </span>
                 <div className="channel">
                   <span>
-                    {{ call: 'Звонки', sms: 'SMS', calendar: 'Календарь' }[k]}
+                    {{ call: 'Звонки', sms: 'SMS', gmail: 'Email', calendar: 'Календарь' }[k]}
                     {v && k !== 'calendar' && ' · всего ' + num(v.total)}
                   </span>
                   {!v ? (
                     <strong>Нет данных</strong>
+                  ) : k === 'gmail' ? (
+                    <>
+                      <strong>Отправлено {num(v.outgoing)}</strong>
+                      <small>Входящие {num(v.incoming)}</small>
+                    </>
                   ) : k === 'calendar' ? (
                     <>
                       <strong>{num(v.total)}</strong>

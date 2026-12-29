@@ -325,7 +325,7 @@
 }
 .pm-scope .activity {
   display: grid;
-  grid-template-columns: 1.45fr 1.2fr 0.75fr;
+  grid-template-columns: 1.45fr 1.2fr 1fr 0.85fr;
   padding: 17px 0;
 }
 .pm-scope .channel {

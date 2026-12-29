@@ -243,7 +243,7 @@ function Schedule() {
                 >
                   {head}
                   <strong>{p.amount}</strong>
-                  <span>{labels[p.state]}</span>
+                  <span className="statusText">{labels[p.state]}</span>
                 </div>
                 {dateButton(row, p)}
                 {picker(row, p)}
@@ -310,7 +310,7 @@ function Schedule() {
     <main id="sfcp" aria-busy={busy}>
       <header className="between header">
         <div className="hrow">
-          <h2 className="dashTitle">График оплат</h2>
+          <h1 className="dashTitle">График оплат</h1>
           <span className="small">
             {data?.synced &&
               'Обновлено ' +
@@ -340,9 +340,16 @@ function Schedule() {
             </select>
           </span>
           <button onClick={() => setCustom(true)} disabled={!card}>
+            <svg aria-hidden="true" viewBox="0 0 24 24">
+              <rect x="3" y="5" width="18" height="16" rx="3" />
+              <path d="M7 3v4m10-4v4M3 10h18" />
+            </svg>
             Период
           </button>
           <button onClick={request.reload} disabled={busy}>
+            <svg aria-hidden="true" viewBox="0 0 24 24">
+              <path d="M20 10a8 8 0 1 0-1 7M20 4v6h-6" />
+            </svg>
             Обновить
           </button>
         </div>
@@ -368,8 +375,11 @@ function Schedule() {
                     <span className="ttl">{c.title}</span>
                     <span className="small">{range(c)}</span>
                   </span>
-                  <span className="cap">План к получению · сделок за период {c.deals}</span>
-                  <span className="big">{c.open}</span>
+                  <span className="cap">План к получению</span>
+                  <span className="between amountLine">
+                    <span className="big">{c.open}</span>
+                    <span className="small">Сделок · {c.deals}</span>
+                  </span>
                   <span className="pair">
                     Ожидаем оплату <b>{c.wait}</b>
                   </span>
@@ -384,14 +394,17 @@ function Schedule() {
             </div>
             <div className="between caption">
               <span>
-                <b>По датам чеков.</b> Для оплаченных нужен факт, для остальных — план. Чеки без даты в
-                карточки не входят.
+                <b>{filters.archive ? 'Все годы, включая архив' : 'Все работы с 2026 года'}</b> · Сводка
+                по всем датам
+              </span>
+              <span className="dateHint">
+                В карточках выше оплаченные чеки учтены по факту, остальные по плану
               </span>
               <button className="clear" onClick={() => setExplain(true)}>
                 Как считаем и чего не хватает
               </button>
             </div>
-            <div className="missingDates">
+            <div className="risk box" aria-label="Все даты">
               {(['no_plan', 'no_paid'] as const).map((t) => (
                 <button
                   key={t}
@@ -399,17 +412,13 @@ function Schedule() {
                   aria-pressed={tab === t}
                   onClick={() => filter({ tab: t })}
                 >
-                  {t === 'no_plan' ? 'Нет плановой даты' : 'Оплачено без даты поступления'}
-                  <b>{data.undated[t].amount}</b>
-                  <span>Чеков · {data.undated[t].checks}</span>
+                  <span className="small">
+                    {t === 'no_plan' ? 'Нет плановой даты' : 'Оплачено без даты поступления'}
+                  </span>
+                  <strong>{data.undated[t].amount}</strong>
+                  <span className="scopeSmall">Чеков {data.undated[t].checks}</span>
                 </button>
               ))}
-            </div>
-            <div className="portfolioTitle">
-              <b>{filters.archive ? 'Все годы, включая архив' : 'Все работы с 2026 года'}</b>
-              <span>Выбор недели или месяца не влияет на эти показатели</span>
-            </div>
-            <div className="risk box" aria-label="Все даты">
               {(['wait', 'unpaid', 'unset', 'review'] as const).map((t) => (
                 <button
                   key={t}
@@ -417,30 +426,28 @@ function Schedule() {
                   aria-pressed={tab === t}
                   onClick={() => filter({ tab: tab === t ? 'all' : t })}
                 >
-                  <span>
-                    <span className="small">{t === 'unset' ? 'Не указан статус чека' : tabs[t]}</span>
-                    <strong
-                      className={
-                        t === 'unpaid' ? 'red' : t === 'wait' ? 'blue' : t === 'review' ? 'gold' : ''
-                      }
-                    >
-                      {t === 'review' ? data.reviews : data.signals[t]}
-                    </strong>
-                    <span className="scopeSmall">
-                      {t === 'review'
-                        ? 'Расхождения или неполные данные'
-                        : 'Чеков ' +
-                          data.signal_counts[t].checks +
-                          ' · сделок ' +
-                          data.signal_counts[t].deals}
-                    </span>
+                  <span className="small">{t === 'unset' ? 'Не указан статус чека' : tabs[t]}</span>
+                  <strong
+                    className={
+                      t === 'unpaid' ? 'red' : t === 'wait' ? 'blue' : t === 'review' ? 'gold' : ''
+                    }
+                  >
+                    {t === 'review' ? data.reviews : data.signals[t]}
+                  </strong>
+                  <span className="scopeSmall">
+                    {t === 'review'
+                      ? 'Расхождения и пропуски'
+                      : 'Чеков ' +
+                        data.signal_counts[t].checks +
+                        ' · сделок ' +
+                        data.signal_counts[t].deals}
                   </span>
                 </button>
               ))}
             </div>
             <section className="box mg">
               <div className="between mtool">
-                <div className="tools">
+                <div className="tools tabs">
                   {(['all', 'period', 'open', 'expected', 'other', 'paid'] as const).map((t) => (
                     <button
                       key={t}
